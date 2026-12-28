@@ -1,0 +1,835 @@
+import { ATHLETE_PROFILES, BUMPER_LAYOUT, DEFAULT_FORMATION, FORMATIONS, PITCH, RULES } from './config';
+import { buildInviteLink, sanitizeRoomCode } from './network';
+import {
+  AthleteBody,
+  FormationId,
+  GameMode,
+  MatchState,
+  OnlineLobbyState,
+  TeamFormations,
+  TeamId,
+} from './types';
+
+export interface UICallbacks {
+  onStart: (mode: GameMode, formations: TeamFormations) => void;
+  onFormationsChange: (formations: TeamFormations, changedTeam: TeamId) => void;
+  onReturnToTitle: () => void;
+  onRestart: () => void;
+  onToggleMute: () => boolean;
+  onUiClick: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (roomCode: string) => void;
+  onLeaveRoom: () => void;
+  onReconnect: () => void;
+  onBackToLocal: () => void;
+  onCreateManualOffer: () => Promise<string>;
+  onAcceptManualOffer: (code: string) => Promise<string>;
+  onAcceptManualAnswer: (code: string) => Promise<void>;
+}
+
+export class UIManager {
+  private hudTop: HTMLElement;
+  private hudBottom: HTMLElement;
+  private titleOverlay: HTMLElement;
+  private victoryOverlay: HTMLElement;
+  private disconnectOverlay: HTMLElement;
+  private bannerOverlay: HTMLElement;
+  private bannerBox: HTMLElement;
+  private bannerTitle: HTMLElement;
+  private bannerSub: HTMLElement;
+
+  private pillBlue: HTMLElement;
+  private pillRed: HTMLElement;
+  private scoreBlue: HTMLElement;
+  private scoreRed: HTMLElement;
+  private blueTeamName: HTMLElement;
+  private redTeamName: HTMLElement;
+  private turnLabel: HTMLElement;
+  private timerValue: HTMLElement;
+  private timerBarFill: HTMLElement;
+  private goalTargetChip: HTMLElement;
+
+  private hintPill: HTMLElement;
+  private athleteCard: HTMLElement;
+  private cardNum: HTMLElement;
+  private cardName: HTMLElement;
+  private cardDesc: HTMLElement;
+  private statPower: HTMLElement;
+  private statMass: HTMLElement;
+  private statBounce: HTMLElement;
+
+  private modePvpBtn: HTMLButtonElement;
+  private modeAiBtn: HTMLButtonElement;
+  private modeOnlineBtn: HTMLButtonElement;
+  private startBtn: HTMLButtonElement;
+  private playAgainBtn: HTMLButtonElement;
+  private changeFormationBtn: HTMLButtonElement;
+  private muteBtn: HTMLButtonElement;
+  private muteIcon: HTMLElement;
+  private restartBtn: HTMLButtonElement;
+  private formationBtn: HTMLButtonElement;
+  private formationBtnText: HTMLElement;
+
+  // Online lobby elements
+  private onlinePanel: HTMLElement;
+  private onlineEntryView: HTMLElement;
+  private onlineRoomView: HTMLElement;
+  private createRoomBtn: HTMLButtonElement;
+  private joinRoomBtn: HTMLButtonElement;
+  private roomCodeInput: HTMLInputElement;
+  private onlineEntryError: HTMLElement;
+  private roomCodeDisplay: HTMLElement;
+  private copyCodeBtn: HTMLButtonElement;
+  private copyLinkBtn: HTMLButtonElement;
+  private leaveRoomBtn: HTMLButtonElement;
+  private onlineStatusDot: HTMLElement;
+  private onlineStatusText: HTMLElement;
+
+  // Manual pairing elements
+  private manualToggleRow: HTMLElement;
+  private toggleManualBtn: HTMLButtonElement;
+  private manualDrawer: HTMLElement;
+  private manualHostBtn: HTMLButtonElement;
+  private manualOutInput: HTMLInputElement;
+  private manualCopyBtn: HTMLButtonElement;
+  private manualInInput: HTMLInputElement;
+  private manualApplyBtn: HTMLButtonElement;
+  private manualMsg: HTMLElement;
+  private manualOpen = false;
+
+  // Disconnect modal elements
+  private disconnectReason: HTMLElement;
+  private reconnectBtn: HTMLButtonElement;
+  private backLocalBtn: HTMLButtonElement;
+
+  private formationPreviewSvg: SVGSVGElement;
+  private blueFormationCol: HTMLElement;
+  private redFormationCol: HTMLElement;
+  private blueFormationLabel: HTMLElement;
+  private redFormationLabel: HTMLElement;
+  private blueFormationCode: HTMLElement;
+  private redFormationCode: HTMLElement;
+  private formationButtons: HTMLButtonElement[];
+
+  private victoryTitle: HTMLElement;
+  private victorySummary: HTMLElement;
+  private vicBlue: HTMLElement;
+  private vicRed: HTMLElement;
+
+  private selectedMode: GameMode = 'pvp';
+  private selectedFormations: TeamFormations = {
+    blue: DEFAULT_FORMATION,
+    red: DEFAULT_FORMATION,
+  };
+  private onlineState: OnlineLobbyState = {
+    role: 'none',
+    status: 'idle',
+    roomCode: '',
+    statusMessage: '',
+    transport: 'none',
+    peerConnected: false,
+  };
+  private isCoarsePointer = false;
+  private copyResetTimer: number | null = null;
+
+  constructor(private callbacks: UICallbacks) {
+    this.isCoarsePointer = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+
+    this.hudTop = document.getElementById('hud-top')!;
+    this.hudBottom = document.getElementById('hud-bottom')!;
+    this.titleOverlay = document.getElementById('title-overlay')!;
+    this.victoryOverlay = document.getElementById('victory-overlay')!;
+    this.disconnectOverlay = document.getElementById('disconnect-overlay')!;
+    this.bannerOverlay = document.getElementById('banner-overlay')!;
+    this.bannerBox = document.getElementById('banner-box')!;
+    this.bannerTitle = document.getElementById('banner-title')!;
+    this.bannerSub = document.getElementById('banner-sub')!;
+
+    this.pillBlue = document.getElementById('pill-blue')!;
+    this.pillRed = document.getElementById('pill-red')!;
+    this.scoreBlue = document.getElementById('score-blue')!;
+    this.scoreRed = document.getElementById('score-red')!;
+    this.blueTeamName = document.getElementById('blue-team-name')!;
+    this.redTeamName = document.getElementById('red-team-name')!;
+    this.turnLabel = document.getElementById('turn-label')!;
+    this.timerValue = document.getElementById('timer-value')!;
+    this.timerBarFill = document.getElementById('timer-bar-fill')!;
+    this.goalTargetChip = document.getElementById('goal-target-chip')!;
+
+    this.hintPill = document.getElementById('hint-pill')!;
+    this.athleteCard = document.getElementById('athlete-card')!;
+    this.cardNum = document.getElementById('card-num')!;
+    this.cardName = document.getElementById('card-name')!;
+    this.cardDesc = document.getElementById('card-desc')!;
+    this.statPower = document.getElementById('stat-power')!;
+    this.statMass = document.getElementById('stat-mass')!;
+    this.statBounce = document.getElementById('stat-bounce')!;
+
+    this.modePvpBtn = document.getElementById('mode-pvp') as HTMLButtonElement;
+    this.modeAiBtn = document.getElementById('mode-ai') as HTMLButtonElement;
+    this.modeOnlineBtn = document.getElementById('mode-online') as HTMLButtonElement;
+    this.startBtn = document.getElementById('btn-start') as HTMLButtonElement;
+    this.playAgainBtn = document.getElementById('btn-play-again') as HTMLButtonElement;
+    this.changeFormationBtn = document.getElementById('btn-change-formation') as HTMLButtonElement;
+    this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
+    this.muteIcon = document.getElementById('mute-icon')!;
+    this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
+    this.formationBtn = document.getElementById('btn-formation') as HTMLButtonElement;
+    this.formationBtnText = document.getElementById('btn-formation-text')!;
+
+    this.onlinePanel = document.getElementById('online-panel')!;
+    this.onlineEntryView = document.getElementById('online-entry-view')!;
+    this.onlineRoomView = document.getElementById('online-room-view')!;
+    this.createRoomBtn = document.getElementById('btn-create-room') as HTMLButtonElement;
+    this.joinRoomBtn = document.getElementById('btn-join-room') as HTMLButtonElement;
+    this.roomCodeInput = document.getElementById('input-room-code') as HTMLInputElement;
+    this.onlineEntryError = document.getElementById('online-entry-error')!;
+    this.roomCodeDisplay = document.getElementById('room-code-display')!;
+    this.copyCodeBtn = document.getElementById('btn-copy-code') as HTMLButtonElement;
+    this.copyLinkBtn = document.getElementById('btn-copy-link') as HTMLButtonElement;
+    this.leaveRoomBtn = document.getElementById('btn-leave-room') as HTMLButtonElement;
+    this.onlineStatusDot = document.getElementById('online-status-dot')!;
+    this.onlineStatusText = document.getElementById('online-status-text')!;
+
+    this.manualToggleRow = document.getElementById('manual-toggle-row')!;
+    this.toggleManualBtn = document.getElementById('btn-toggle-manual') as HTMLButtonElement;
+    this.manualDrawer = document.getElementById('manual-drawer')!;
+    this.manualHostBtn = document.getElementById('btn-manual-host') as HTMLButtonElement;
+    this.manualOutInput = document.getElementById('input-manual-out') as HTMLInputElement;
+    this.manualCopyBtn = document.getElementById('btn-manual-copy') as HTMLButtonElement;
+    this.manualInInput = document.getElementById('input-manual-in') as HTMLInputElement;
+    this.manualApplyBtn = document.getElementById('btn-manual-apply') as HTMLButtonElement;
+    this.manualMsg = document.getElementById('manual-msg')!;
+
+    this.disconnectReason = document.getElementById('disconnect-reason')!;
+    this.reconnectBtn = document.getElementById('btn-reconnect') as HTMLButtonElement;
+    this.backLocalBtn = document.getElementById('btn-back-local') as HTMLButtonElement;
+
+    this.formationPreviewSvg = document.getElementById('formation-preview-svg') as unknown as SVGSVGElement;
+    this.blueFormationCol = document.getElementById('formation-col-blue')!;
+    this.redFormationCol = document.getElementById('formation-col-red')!;
+    this.blueFormationLabel = document.getElementById('blue-formation-label')!;
+    this.redFormationLabel = document.getElementById('red-formation-label')!;
+    this.blueFormationCode = document.getElementById('blue-formation-code')!;
+    this.redFormationCode = document.getElementById('red-formation-code')!;
+    this.formationButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.formation-btn[data-team][data-formation]')
+    );
+
+    this.victoryTitle = document.getElementById('victory-title')!;
+    this.victorySummary = document.getElementById('victory-summary')!;
+    this.vicBlue = document.getElementById('vic-blue')!;
+    this.vicRed = document.getElementById('vic-red')!;
+
+    this.bindEvents();
+    this.updateModeUI();
+    this.updateFormationUI();
+  }
+
+  private bindEvents(): void {
+    this.modePvpBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (this.onlineState.role !== 'none') {
+        this.callbacks.onLeaveRoom();
+      }
+      this.selectMode('pvp');
+    });
+
+    this.modeAiBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (this.onlineState.role !== 'none') {
+        this.callbacks.onLeaveRoom();
+      }
+      this.selectMode('ai');
+    });
+
+    this.modeOnlineBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.selectMode('online');
+    });
+
+    this.createRoomBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCreateRoom();
+    });
+
+    this.joinRoomBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const code = sanitizeRoomCode(this.roomCodeInput.value);
+      this.roomCodeInput.value = code;
+      this.callbacks.onJoinRoom(code);
+    });
+
+    this.roomCodeInput.addEventListener('input', () => {
+      const cleaned = sanitizeRoomCode(this.roomCodeInput.value);
+      if (this.roomCodeInput.value !== cleaned) {
+        this.roomCodeInput.value = cleaned;
+      }
+    });
+
+    this.roomCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.joinRoomBtn.click();
+      }
+    });
+
+    this.copyCodeBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (!this.onlineState.roomCode) return;
+      this.copyTextWithFeedback(this.onlineState.roomCode, this.copyCodeBtn, '复制房间码');
+    });
+
+    this.copyLinkBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (!this.onlineState.roomCode) return;
+      const link = buildInviteLink(this.onlineState.roomCode);
+      this.copyTextWithFeedback(link, this.copyLinkBtn, '复制链接');
+    });
+
+    this.leaveRoomBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.manualOutInput.value = '';
+      this.manualInInput.value = '';
+      this.setManualMsg('', false);
+      this.callbacks.onLeaveRoom();
+    });
+
+    this.toggleManualBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.manualOpen = !this.manualOpen;
+      this.updateManualDrawerUI();
+    });
+
+    this.manualHostBtn.addEventListener('click', async () => {
+      this.callbacks.onUiClick();
+      this.manualHostBtn.disabled = true;
+      this.setManualMsg('正在收集网络地址并生成邀请口令...', false);
+      try {
+        const offerCode = await this.callbacks.onCreateManualOffer();
+        this.manualOutInput.value = offerCode;
+        this.setManualMsg('邀请口令已生成！点击「复制」发给好友，再把好友发回的 TS2- 口令粘贴到下方。', false);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '生成邀请口令失败';
+        this.setManualMsg(msg, true);
+      } finally {
+        this.manualHostBtn.disabled = false;
+      }
+    });
+
+    this.manualCopyBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      const val = this.manualOutInput.value.trim();
+      if (!val) {
+        this.setManualMsg('请先生成邀请口令或粘贴好友的 TS1- 口令生成应答口令', true);
+        return;
+      }
+      this.copyTextWithFeedback(val, this.manualCopyBtn, '复制');
+    });
+
+    this.manualApplyBtn.addEventListener('click', async () => {
+      this.callbacks.onUiClick();
+      const raw = this.manualInInput.value.trim();
+      if (!raw) {
+        this.setManualMsg('请先粘贴好友发来的 TS1- 邀请口令 或 TS2- 应答口令', true);
+        return;
+      }
+      this.manualApplyBtn.disabled = true;
+      try {
+        if (raw.startsWith('TS1-')) {
+          this.setManualMsg('正在生成应答口令...', false);
+          const answerCode = await this.callbacks.onAcceptManualOffer(raw);
+          this.manualOutInput.value = answerCode;
+          this.setManualMsg('应答口令已生成！请点击「复制」发回给房主，等待房主确认即可连通。', false);
+        } else if (raw.startsWith('TS2-')) {
+          this.setManualMsg('正在验证应答口令并建立直连...', false);
+          await this.callbacks.onAcceptManualAnswer(raw);
+          this.setManualMsg('配对成功，正在等待数据通道打开...', false);
+        } else {
+          this.setManualMsg('口令格式不正确，请粘贴完整的 TS1-（邀请）或 TS2-（应答）口令', true);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '配对失败，请确认口令完整无误';
+        this.setManualMsg(msg, true);
+      } finally {
+        this.manualApplyBtn.disabled = false;
+      }
+    });
+
+    this.reconnectBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.hideDisconnectOverlay();
+      this.callbacks.onReconnect();
+    });
+
+    this.backLocalBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.hideDisconnectOverlay();
+      this.selectMode('pvp');
+      this.callbacks.onBackToLocal();
+    });
+
+    for (const btn of this.formationButtons) {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        const team = btn.dataset.team as TeamId | undefined;
+        const formation = btn.dataset.formation as FormationId | undefined;
+        if (!team || !formation || !FORMATIONS[formation]) return;
+        this.callbacks.onUiClick();
+        this.selectedFormations[team] = formation;
+        this.updateFormationUI();
+        this.callbacks.onFormationsChange({ ...this.selectedFormations }, team);
+      });
+    }
+
+    this.startBtn.addEventListener('click', () => {
+      if (this.startBtn.disabled) return;
+      this.callbacks.onUiClick();
+      this.callbacks.onStart(this.selectedMode, { ...this.selectedFormations });
+    });
+
+    this.playAgainBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onRestart();
+    });
+
+    this.changeFormationBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onReturnToTitle();
+    });
+
+    this.restartBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onRestart();
+    });
+
+    this.formationBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onReturnToTitle();
+    });
+
+    this.muteBtn.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleMute();
+      this.setMutedVisual(muted);
+    });
+  }
+
+  private copyTextWithFeedback(text: string, btn: HTMLButtonElement, defaultLabel: string): void {
+    const applyFeedback = () => {
+      btn.textContent = '已复制 ✓';
+      if (this.copyResetTimer !== null) clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = window.setTimeout(() => {
+        btn.textContent = defaultLabel;
+        this.copyResetTimer = null;
+      }, 1600);
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(applyFeedback)
+        .catch(() => {
+          this.fallbackCopy(text);
+          applyFeedback();
+        });
+    } else {
+      this.fallbackCopy(text);
+      applyFeedback();
+    }
+  }
+
+  private fallbackCopy(text: string): void {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch {
+      // ignore
+    }
+  }
+
+  public selectMode(mode: GameMode): void {
+    this.selectedMode = mode;
+    this.updateModeUI();
+    this.updateFormationUI();
+  }
+
+  public getSelectedMode(): GameMode {
+    return this.selectedMode;
+  }
+
+  public prefillRoomCodeFromUrl(code: string): void {
+    const cleaned = sanitizeRoomCode(code);
+    if (cleaned.length < 4) return;
+    this.selectMode('online');
+    this.roomCodeInput.value = cleaned;
+    this.onlineEntryError.textContent = `已识别邀请房间码 ${cleaned}，点击「加入房间」即可联机！`;
+    this.onlineEntryError.classList.remove('hidden');
+  }
+
+  public setOnlineState(online: OnlineLobbyState): void {
+    this.onlineState = { ...online };
+    this.updateModeUI();
+    this.updateFormationUI();
+  }
+
+  private updateModeUI(): void {
+    this.modePvpBtn.classList.toggle('selected', this.selectedMode === 'pvp');
+    this.modeAiBtn.classList.toggle('selected', this.selectedMode === 'ai');
+    this.modeOnlineBtn.classList.toggle('selected', this.selectedMode === 'online');
+
+    const isOnline = this.selectedMode === 'online';
+    this.onlinePanel.classList.toggle('hidden', !isOnline);
+
+    if (!isOnline) {
+      this.blueFormationLabel.textContent = '蓝队阵型';
+      this.redFormationLabel.textContent = this.selectedMode === 'ai' ? '电脑红队阵型' : '红队阵型';
+      this.startBtn.classList.remove('hidden');
+      this.startBtn.disabled = false;
+      this.startBtn.textContent = '开始比赛';
+      return;
+    }
+
+    const inRoom = this.onlineState.role === 'host' || this.onlineState.role === 'guest';
+    this.onlineEntryView.classList.toggle('hidden', inRoom);
+    this.onlineRoomView.classList.toggle('hidden', !inRoom);
+
+    if (!inRoom) {
+      this.blueFormationLabel.textContent = '蓝队阵型（房主）';
+      this.redFormationLabel.textContent = '红队阵型（客队）';
+      const hasErr = this.onlineState.status === 'error' && !!this.onlineState.statusMessage;
+      if (hasErr) {
+        this.onlineEntryError.textContent = this.onlineState.statusMessage;
+        this.onlineEntryError.classList.remove('hidden');
+      } else if (!this.onlineEntryError.textContent?.includes('已识别邀请房间码')) {
+        this.onlineEntryError.classList.add('hidden');
+      }
+      this.startBtn.classList.add('hidden');
+    } else {
+      this.onlineEntryError.classList.add('hidden');
+      this.roomCodeDisplay.textContent = this.onlineState.roomCode || '------';
+      this.onlineStatusText.textContent = this.onlineState.statusMessage || '准备中...';
+      this.onlineStatusDot.className = `status-dot ${this.onlineState.status}`;
+
+      if (this.onlineState.role === 'host') {
+        this.blueFormationLabel.textContent = '蓝队阵型（你·房主）';
+        this.redFormationLabel.textContent = '红队阵型（对手）';
+        this.startBtn.classList.remove('hidden');
+        this.startBtn.disabled = !this.onlineState.peerConnected;
+        this.startBtn.textContent = this.onlineState.peerConnected ? '开始联机比赛' : '等待红队对手加入...';
+      } else {
+        this.blueFormationLabel.textContent = '蓝队阵型（房主）';
+        this.redFormationLabel.textContent = '红队阵型（你·客队）';
+        this.startBtn.classList.remove('hidden');
+        this.startBtn.disabled = true;
+        this.startBtn.textContent = this.onlineState.peerConnected ? '等待蓝队房主开球...' : '正在连接房间...';
+      }
+    }
+
+    this.updateManualDrawerUI();
+  }
+
+  private setManualMsg(text: string, isErr: boolean): void {
+    if (!text) {
+      this.manualMsg.classList.add('hidden');
+      this.manualMsg.textContent = '';
+      return;
+    }
+    this.manualMsg.textContent = text;
+    this.manualMsg.classList.toggle('err', isErr);
+    this.manualMsg.classList.remove('hidden');
+  }
+
+  private updateManualDrawerUI(): void {
+    const connected = this.onlineState.peerConnected;
+    const blocked = this.onlineState.signalingState === 'blocked';
+    this.manualToggleRow.classList.toggle('hidden', connected);
+    this.manualDrawer.classList.toggle('hidden', connected || !this.manualOpen);
+    this.toggleManualBtn.classList.toggle('highlight', blocked);
+    this.toggleManualBtn.textContent = this.manualOpen
+      ? '收起口令直连 ▴'
+      : blocked
+        ? '推荐：口令直连（免服务器，直接配对） ▾'
+        : '口令直连（免服务器备用） ▾';
+  }
+
+  public setFormations(formations: Partial<TeamFormations>): void {
+    if (formations.blue && FORMATIONS[formations.blue]) {
+      this.selectedFormations.blue = formations.blue;
+    }
+    if (formations.red && FORMATIONS[formations.red]) {
+      this.selectedFormations.red = formations.red;
+    }
+    this.updateFormationUI();
+  }
+
+  private updateFormationUI(): void {
+    const isOnline = this.selectedMode === 'online';
+    const lockBlue = isOnline && this.onlineState.role === 'guest';
+    const lockRed = isOnline && this.onlineState.role === 'host';
+
+    this.blueFormationCol.classList.toggle('locked', lockBlue);
+    this.redFormationCol.classList.toggle('locked', lockRed);
+
+    for (const btn of this.formationButtons) {
+      const team = btn.dataset.team as TeamId;
+      const formation = btn.dataset.formation as FormationId;
+      const active = this.selectedFormations[team] === formation;
+      btn.classList.toggle('selected', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.disabled = (team === 'blue' && lockBlue) || (team === 'red' && lockRed);
+    }
+
+    const blueDef = FORMATIONS[this.selectedFormations.blue];
+    const redDef = FORMATIONS[this.selectedFormations.red];
+    this.blueFormationCode.textContent = `${blueDef.name} ${blueDef.code}`;
+    this.redFormationCode.textContent = `${redDef.name} ${redDef.code}`;
+
+    this.renderFormationPreview();
+  }
+
+  private renderFormationPreview(): void {
+    const svg = this.formationPreviewSvg;
+    if (!svg) return;
+
+    const pLeft = 18;
+    const pRight = 362;
+    const pTop = 10;
+    const pBottom = 110;
+    const pW = pRight - pLeft;
+    const pH = pBottom - pTop;
+    const cx = pLeft + pW * 0.5;
+    const cy = pTop + pH * 0.5;
+    const scaleX = pW / PITCH.width;
+    const scaleY = pH / PITCH.height;
+
+    const toSvgX = (dx: number) => (cx + dx * scaleX).toFixed(1);
+    const toSvgY = (dy: number) => (cy + dy * scaleY).toFixed(1);
+
+    const parts: string[] = [];
+
+    parts.push(
+      `<rect x="${pLeft}" y="${pTop}" width="${pW}" height="${pH}" rx="7" fill="#14532d" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>`
+    );
+    for (let i = 0; i < 6; i++) {
+      if (i % 2 === 1) {
+        const sx = pLeft + (pW / 6) * i;
+        parts.push(
+          `<rect x="${sx.toFixed(1)}" y="${pTop + 1}" width="${(pW / 6).toFixed(1)}" height="${pH - 2}" fill="rgba(255,255,255,0.04)"/>`
+        );
+      }
+    }
+
+    parts.push(
+      `<line x1="${cx}" y1="${pTop}" x2="${cx}" y2="${pBottom}" stroke="rgba(255,255,255,0.28)" stroke-width="1.2"/>`
+    );
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="16" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.2"/>`);
+
+    const gH = PITCH.goalHeight * scaleY;
+    const gY = cy - gH * 0.5;
+    parts.push(
+      `<rect x="${pLeft - 11}" y="${gY.toFixed(1)}" width="11" height="${gH.toFixed(1)}" rx="2" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="1.4"/>`
+    );
+    parts.push(
+      `<rect x="${pRight}" y="${gY.toFixed(1)}" width="11" height="${gH.toFixed(1)}" rx="2" fill="rgba(251,113,133,0.2)" stroke="#fb7185" stroke-width="1.4"/>`
+    );
+
+    for (const b of BUMPER_LAYOUT) {
+      const bx = toSvgX(b.x - PITCH.centerX);
+      const by = toSvgY(b.y - PITCH.centerY);
+      parts.push(`<circle cx="${bx}" cy="${by}" r="3.6" fill="#facc15" stroke="#854d0e" stroke-width="1"/>`);
+    }
+
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="3.2" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>`);
+
+    const teams: TeamId[] = ['blue', 'red'];
+    for (const team of teams) {
+      const sign = team === 'blue' ? 1 : -1;
+      const fill = team === 'blue' ? '#2563eb' : '#dc2626';
+      const stroke = team === 'blue' ? '#bae6fd' : '#fecdd3';
+      const slots = FORMATIONS[this.selectedFormations[team]].slots;
+      for (const slot of slots) {
+        const profile = ATHLETE_PROFILES[slot.role];
+        const px = toSvgX(slot.dx * sign);
+        const py = toSvgY(slot.dy);
+        const r = Math.max(5.2, Math.min(8.2, profile.radius * 0.24)).toFixed(1);
+        parts.push(
+          `<circle cx="${px}" cy="${py}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>` +
+            `<text x="${px}" y="${(Number(py) + 2.6).toFixed(1)}" text-anchor="middle" font-size="7.2" font-weight="700" fill="#ffffff" font-family="ChakraPetch, monospace">${profile.number}</text>`
+        );
+      }
+    }
+
+    svg.innerHTML = parts.join('');
+  }
+
+  public setMutedVisual(muted: boolean): void {
+    this.muteIcon.textContent = muted ? '🔇' : '🔊';
+  }
+
+  public showDisconnectOverlay(reason: string, canReconnect: boolean): void {
+    this.disconnectReason.textContent = reason || '与对手的网络连接已中断';
+    this.reconnectBtn.classList.toggle('hidden', !canReconnect);
+    this.disconnectOverlay.classList.remove('hidden');
+  }
+
+  public hideDisconnectOverlay(): void {
+    this.disconnectOverlay.classList.add('hidden');
+  }
+
+  public syncState(state: MatchState, selectedAthlete: AthleteBody | null, online?: OnlineLobbyState): void {
+    const isPlaying = state.screen === 'playing';
+    const isTitle = state.screen === 'title';
+    const isOver = state.screen === 'gameover';
+    const isOnlineMatch = state.mode === 'online' && online && online.role !== 'none';
+    const myOnlineTeam: TeamId | null = isOnlineMatch
+      ? online.role === 'host'
+        ? 'blue'
+        : 'red'
+      : null;
+
+    this.titleOverlay.classList.toggle('hidden', !isTitle);
+    this.victoryOverlay.classList.toggle('hidden', !isOver);
+    this.hudTop.classList.toggle('hidden', isTitle);
+    this.hudBottom.classList.toggle('hidden', !isPlaying);
+
+    if (isTitle) {
+      this.hideBanner();
+      return;
+    }
+
+    // Scoreboard
+    this.scoreBlue.textContent = String(state.score.blue);
+    this.scoreRed.textContent = String(state.score.red);
+    if (isOnlineMatch) {
+      this.blueTeamName.textContent = online.role === 'host' ? '蓝队(你)' : '蓝队(房主)';
+      this.redTeamName.textContent = online.role === 'guest' ? '红队(你)' : '红队(对手)';
+      this.restartBtn.classList.toggle('hidden', online.role === 'guest');
+      this.formationBtnText.textContent = '大厅';
+    } else {
+      this.blueTeamName.textContent = '蓝队';
+      this.redTeamName.textContent = state.mode === 'ai' ? '电脑红队' : '红队';
+      this.restartBtn.classList.remove('hidden');
+      this.formationBtnText.textContent = '阵型';
+    }
+
+    const blueForm = FORMATIONS[state.formations.blue] ?? FORMATIONS[DEFAULT_FORMATION];
+    const redForm = FORMATIONS[state.formations.red] ?? FORMATIONS[DEFAULT_FORMATION];
+    if (isOnlineMatch && online.roomCode) {
+      this.goalTargetChip.textContent = `房间 ${online.roomCode} · 蓝:${blueForm.shortName} · 红:${redForm.shortName} · 先入${RULES.winScore}球`;
+    } else {
+      this.goalTargetChip.textContent = `蓝:${blueForm.shortName}${blueForm.code} · 红:${redForm.shortName}${redForm.code} · 先入${RULES.winScore}球`;
+    }
+
+    const blueActive = state.activeTeam === 'blue';
+    this.pillBlue.classList.toggle('active', blueActive);
+    this.pillBlue.classList.toggle('inactive', !blueActive);
+    this.pillRed.classList.toggle('active', !blueActive);
+    this.pillRed.classList.toggle('inactive', blueActive);
+
+    // Turn & Countdown Timer
+    if (state.phase === 'moving') {
+      this.turnLabel.textContent = '球场结算中';
+    } else if (state.phase === 'goal_celebration') {
+      this.turnLabel.textContent = '进球庆祝！';
+    } else if (state.phase === 'gameover') {
+      this.turnLabel.textContent = '比赛结束';
+    } else if (isOnlineMatch) {
+      this.turnLabel.textContent = state.activeTeam === myOnlineTeam ? '你的回合' : '对手回合';
+    } else {
+      const teamLabel = state.activeTeam === 'blue' ? '蓝队' : state.mode === 'ai' ? '电脑红队' : '红队';
+      this.turnLabel.textContent = `${teamLabel}回合`;
+    }
+
+    const secs = Math.max(0, Math.ceil(state.turnTimeLeft));
+    const urgent = state.phase === 'aim' && state.turnTimeLeft <= 5.0;
+    this.timerValue.textContent = `${secs}s`;
+    this.timerValue.classList.toggle('urgent', urgent);
+
+    const pct = Math.max(0, Math.min(100, (state.turnTimeLeft / RULES.turnDuration) * 100));
+    this.timerBarFill.style.width = `${pct}%`;
+    this.timerBarFill.classList.toggle('red-turn', !blueActive);
+    this.timerBarFill.classList.toggle('urgent', urgent);
+
+    // Bottom Athlete Card vs Hint
+    if (selectedAthlete) {
+      this.hintPill.classList.add('hidden');
+      this.athleteCard.classList.remove('hidden');
+      this.athleteCard.classList.toggle('blue', selectedAthlete.team === 'blue');
+      this.athleteCard.classList.toggle('red', selectedAthlete.team === 'red');
+
+      this.cardNum.textContent = String(selectedAthlete.profile.number);
+      this.cardNum.classList.toggle('blue', selectedAthlete.team === 'blue');
+      this.cardNum.classList.toggle('red', selectedAthlete.team === 'red');
+
+      this.cardName.textContent = selectedAthlete.profile.name;
+      this.cardDesc.textContent = selectedAthlete.profile.shortDesc;
+      this.statPower.style.width = `${selectedAthlete.profile.statPower}%`;
+      this.statMass.style.width = `${selectedAthlete.profile.statMass}%`;
+      this.statBounce.style.width = `${selectedAthlete.profile.statBounce}%`;
+    } else {
+      this.athleteCard.classList.add('hidden');
+      this.hintPill.classList.remove('hidden');
+      if (state.phase === 'aim') {
+        if (state.mode === 'ai' && state.activeTeam === 'red') {
+          this.hintPill.textContent = '电脑红队正在瞄准出击...';
+        } else if (isOnlineMatch) {
+          const teamText = state.activeTeam === 'blue' ? '蓝队' : '红队';
+          if (state.activeTeam === myOnlineTeam) {
+            const verb = this.isCoarsePointer ? '按住拖动' : '点击拖拽';
+            this.hintPill.textContent = `你的回合（${teamText}）：${verb}己方球员向后蓄力，松开撞击足球！`;
+          } else {
+            this.hintPill.textContent = `等待对手（${teamText}）瞄准出击...`;
+          }
+        } else {
+          const teamText = state.activeTeam === 'blue' ? '蓝队' : '红队';
+          const verb = this.isCoarsePointer ? '按住拖动' : '点击拖拽';
+          this.hintPill.textContent = `${teamText}回合：${verb}己方球员向后蓄力，松开撞击足球！`;
+        }
+      } else if (state.phase === 'moving') {
+        this.hintPill.textContent = '碰撞进行中，等待所有球员与足球停稳...';
+      } else if (state.phase === 'goal_celebration') {
+        this.hintPill.textContent = '精彩破门！即将重新开球...';
+      }
+    }
+
+    // Victory screen
+    if (isOver && state.winner) {
+      let winnerLabel: string;
+      if (isOnlineMatch) {
+        const teamText = state.winner === 'blue' ? '蓝队' : '红队';
+        winnerLabel = state.winner === myOnlineTeam ? `你赢了！（${teamText}胜）` : `对手获胜（${teamText}胜）`;
+        this.playAgainBtn.textContent = online.role === 'host' ? '再来一局' : '请求再来一局';
+        this.changeFormationBtn.textContent = '返回房间大厅';
+      } else {
+        winnerLabel =
+          state.winner === 'blue' ? '蓝队获胜！' : state.mode === 'ai' ? '电脑红队获胜！' : '红队获胜！';
+        this.playAgainBtn.textContent = '再来一局';
+        this.changeFormationBtn.textContent = '更换阵型';
+      }
+      this.victoryTitle.textContent = winnerLabel;
+      this.vicBlue.textContent = String(state.score.blue);
+      this.vicRed.textContent = String(state.score.red);
+      this.victorySummary.textContent = `历经 ${state.turnCount} 回合激战，率先攻入 ${RULES.winScore} 球赢得胜利！`;
+    }
+  }
+
+  public showBanner(title: string, sub: string, team?: TeamId): void {
+    this.bannerTitle.textContent = title;
+    this.bannerSub.textContent = sub;
+    this.bannerBox.classList.remove('blue', 'red');
+    if (team) {
+      this.bannerBox.classList.add(team);
+    }
+    this.bannerOverlay.classList.remove('hidden');
+  }
+
+  public hideBanner(): void {
+    this.bannerOverlay.classList.add('hidden');
+  }
+}

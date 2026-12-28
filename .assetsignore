@@ -1,0 +1,8 @@
+/.git
+/.gitignore
+/.assetsignore
+/cloudflare.config.ts
+/src
+/node_modules
+/.wrangler
+/.cloudflare
