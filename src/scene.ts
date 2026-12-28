@@ -1,4 +1,4 @@
-import Phaser from 'phaser';
+import { CanvasGraphics } from './canvas2d';
 import { computeAIShot } from './ai';
 import { AudioController } from './audio';
 import {
@@ -63,7 +63,10 @@ interface ConfettiPiece {
 }
 
 interface FloatingCallout {
-  textObj: Phaser.GameObjects.Text;
+  x: number;
+  y: number;
+  label: string;
+  colorHex: string;
   vy: number;
   life: number;
   maxLife: number;
@@ -79,22 +82,31 @@ const ROLE_SHORT_LABELS: Record<string, string> = {
 
 const CONFETTI_COLORS = [0x38bdf8, 0xfb7185, 0xfacc15, 0x4ade80, 0xc084fc, 0xf97316, 0xffffff];
 
-export class PitchScene extends Phaser.Scene {
+export class PitchScene {
   public matchState!: MatchState;
 
   private audio!: AudioController;
   private ui!: UIManager;
   private net: RoomNetworkManager | null = null;
 
-  // Graphics layers
-  private pitchGfx!: Phaser.GameObjects.Graphics;
-  private dynamicGfx!: Phaser.GameObjects.Graphics;
-  private aimGfx!: Phaser.GameObjects.Graphics;
-  private fxGfx!: Phaser.GameObjects.Graphics;
+  // Native Canvas 2D renderer
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private gfx: CanvasGraphics | null = null;
+  private pitchCanvas: HTMLCanvasElement | null = null;
 
-  // Text labels for athletes (jersey numbers + subtle role tags)
-  private athleteNumTexts = new Map<string, Phaser.GameObjects.Text>();
-  private athleteRoleTexts = new Map<string, Phaser.GameObjects.Text>();
+  // Viewport & Camera state
+  private canvasWidth = 1360;
+  private canvasHeight = 820;
+  private dpr = 1;
+  private camZoom = 1;
+  private camCenterX = WORLD.width * 0.5;
+  private camCenterY = WORLD.height * 0.5;
+  private shakeTimer = 0;
+  private shakeDuration = 0;
+  private shakeIntensity = 0;
+  private rafId: number | null = null;
+  private lastFrameTime = 0;
 
   // Particles & Juice
   private sparks: SparkParticle[] = [];
@@ -136,11 +148,9 @@ export class PitchScene extends Phaser.Scene {
   private isPortrait = false;
   private camRotation = 0;
 
-  private onResizeBound?: () => void;
+  private cleanupListeners: Array<() => void> = [];
 
-  constructor() {
-    super({ key: 'PitchScene' });
-  }
+  constructor() {}
 
   public setServices(audio: AudioController, ui: UIManager, net?: RoomNetworkManager): void {
     this.audio = audio;
@@ -176,7 +186,7 @@ export class PitchScene extends Phaser.Scene {
     return true;
   }
 
-  public create(): void {
+  public mount(container: HTMLElement): void {
     this.sparks = [];
     this.rings = [];
     this.confetti = [];
@@ -199,29 +209,58 @@ export class PitchScene extends Phaser.Scene {
 
     this.matchState = this.createInitialMatchState('pvp', 'title', this.selectedFormations);
 
-    this.pitchGfx = this.add.graphics().setDepth(1);
-    this.dynamicGfx = this.add.graphics().setDepth(5);
-    this.aimGfx = this.add.graphics().setDepth(8);
-    this.fxGfx = this.add.graphics().setDepth(12);
+    const canvas = document.createElement('canvas');
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
+    container.innerHTML = '';
+    container.appendChild(canvas);
+
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    this.ctx = ctx;
+    this.gfx = new CanvasGraphics(ctx);
 
     this.drawStaticPitch();
-    this.rebuildAthleteTexts();
-
     this.setupInput();
     this.updateCameraLayout();
 
-    this.onResizeBound = () => this.updateCameraLayout();
-    this.scale.on('resize', this.onResizeBound);
-
-    this.events.once('shutdown', () => {
-      if (this.onResizeBound) {
-        this.scale.off('resize', this.onResizeBound);
-      }
-      this.clearAthleteTexts();
-      this.clearCallouts();
+    const onResize = () => this.updateCameraLayout();
+    const onOrientation = () => window.setTimeout(() => this.updateCameraLayout(), 80);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientation);
+    this.cleanupListeners.push(() => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientation);
     });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onResize);
+      this.cleanupListeners.push(() => {
+        window.visualViewport?.removeEventListener('resize', onResize);
+      });
+    }
 
     this.syncUi(null);
+    this.lastFrameTime = performance.now();
+    const loop = (now: number) => {
+      const deltaMs = Math.max(0, now - this.lastFrameTime);
+      this.lastFrameTime = now;
+      this.update(now, deltaMs);
+      this.rafId = window.requestAnimationFrame(loop);
+    };
+    this.rafId = window.requestAnimationFrame(loop);
+  }
+
+  public dispose(): void {
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    for (const fn of this.cleanupListeners) fn();
+    this.cleanupListeners = [];
+    this.clearCallouts();
   }
 
   private createInitialMatchState(
@@ -804,84 +843,68 @@ export class PitchScene extends Phaser.Scene {
     this.handleGoalScored(scoringTeam, scoringTeam === 'blue' ? PITCH.right : PITCH.left, PITCH.centerY);
   }
 
-  private clearAthleteTexts(): void {
-    for (const t of this.athleteNumTexts.values()) t.destroy();
-    for (const t of this.athleteRoleTexts.values()) t.destroy();
-    this.athleteNumTexts.clear();
-    this.athleteRoleTexts.clear();
-  }
-
   private clearCallouts(): void {
-    for (const c of this.callouts) c.textObj.destroy();
     this.callouts = [];
   }
 
   private rebuildAthleteTexts(): void {
-    this.clearAthleteTexts();
-    const textRot = -this.camRotation;
-    const textRes = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
-    for (const a of this.matchState.athletes) {
-      const numText = this.add
-        .text(this.isPortrait ? a.x - 1 : a.x, this.isPortrait ? a.y : a.y + 1, String(a.profile.number), {
-          fontFamily: '"ChakraPetch", monospace',
-          fontSize: `${Math.round(a.radius * 0.68)}px`,
-          fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#0b1622',
-          strokeThickness: 3,
-          resolution: textRes,
-        })
-        .setOrigin(0.5)
-        .setRotation(textRot)
-        .setDepth(7);
+    // Athlete jersey numbers and role tags are drawn directly in Canvas 2D each frame
+  }
 
-      const roleText = this.add
-        .text(
-          this.isPortrait ? a.x - (a.radius + 11) : a.x,
-          this.isPortrait ? a.y : a.y + a.radius + 10,
-          ROLE_SHORT_LABELS[a.role] ?? '',
-          {
-            fontFamily: '"PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
-            fontSize: '11px',
-            fontStyle: 'bold',
-            color: a.team === 'blue' ? '#bae6fd' : '#fecdd3',
-            stroke: '#09131d',
-            strokeThickness: 3,
-            resolution: textRes,
-          }
-        )
-        .setOrigin(0.5)
-        .setRotation(textRot)
-        .setDepth(6);
+  private shakeCamera(durationMs: number, intensity: number): void {
+    this.shakeDuration = Math.max(durationMs / 1000, 0.05);
+    this.shakeTimer = this.shakeDuration;
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+  }
 
-      this.athleteNumTexts.set(a.id, numText);
-      this.athleteRoleTexts.set(a.id, roleText);
-    }
+  private getWorldPoint(clientX: number, clientY: number): { x: number; y: number } {
+    if (!this.canvas) return { x: WORLD.width * 0.5, y: WORLD.height * 0.5 };
+    const rect = this.canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? this.canvasWidth / rect.width : this.dpr;
+    const scaleY = rect.height > 0 ? this.canvasHeight / rect.height : this.dpr;
+    const px = (clientX - rect.left) * scaleX - this.canvasWidth * 0.5;
+    const py = (clientY - rect.top) * scaleY - this.canvasHeight * 0.5;
+    const cos = Math.cos(-this.camRotation);
+    const sin = Math.sin(-this.camRotation);
+    const rx = (px * cos - py * sin) / this.camZoom;
+    const ry = (px * sin + py * cos) / this.camZoom;
+    return {
+      x: this.camCenterX + rx,
+      y: this.camCenterY + ry,
+    };
   }
 
   private setupInput(): void {
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    const canvas = this.canvas;
+    if (!canvas) return;
+
+    const onPointerDown = (ev: PointerEvent) => {
       this.audio?.unlockAndStart();
       if (this.matchState.screen !== 'playing' || this.matchState.phase !== 'aim') return;
       if (!this.canLocalControlTeam(this.matchState.activeTeam)) return;
       if (this.pendingGuestShot) return;
       if (this.activePointerId !== null) return;
 
-      const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const worldPt = this.getWorldPoint(ev.clientX, ev.clientY);
       const hit = this.findActiveAthleteAt(worldPt.x, worldPt.y);
       if (hit) {
         this.clearBanner();
         this.draggingAthlete = hit;
-        this.activePointerId = pointer.id;
+        this.activePointerId = ev.pointerId;
         this.dragPointerX = worldPt.x;
         this.dragPointerY = worldPt.y;
+        try {
+          canvas.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
         this.syncUi(hit);
       }
-    });
+    };
 
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      if (this.draggingAthlete && pointer.id === this.activePointerId) {
+    const onPointerMove = (ev: PointerEvent) => {
+      const worldPt = this.getWorldPoint(ev.clientX, ev.clientY);
+      if (this.draggingAthlete && ev.pointerId === this.activePointerId) {
         this.dragPointerX = worldPt.x;
         this.dragPointerY = worldPt.y;
       } else if (
@@ -895,13 +918,13 @@ export class PitchScene extends Phaser.Scene {
           this.syncUi(hovered);
         }
       }
-    });
+    };
 
-    const finishDrag = (pointer: Phaser.Input.Pointer) => {
-      if (!this.draggingAthlete || pointer.id !== this.activePointerId) return;
+    const finishDrag = (ev: PointerEvent) => {
+      if (!this.draggingAthlete || ev.pointerId !== this.activePointerId) return;
 
       const athlete = this.draggingAthlete;
-      const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const worldPt = this.getWorldPoint(ev.clientX, ev.clientY);
       const dx = athlete.x - worldPt.x;
       const dy = athlete.y - worldPt.y;
       const pullDist = Math.hypot(dx, dy);
@@ -933,16 +956,23 @@ export class PitchScene extends Phaser.Scene {
       }
     };
 
-    this.input.on('pointerup', finishDrag);
-    this.input.on('pointerupoutside', finishDrag);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+
+    this.cleanupListeners.push(() => {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    });
   }
 
   private findActiveAthleteAt(wx: number, wy: number): AthleteBody | null {
     let best: AthleteBody | null = null;
     let bestDist = Infinity;
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
-    const zoom = this.cameras.main?.zoom || 1;
-    const minTouchWorldR = Math.min(64, (28 * dpr) / zoom);
+    const minTouchWorldR = Math.min(64, (28 * this.dpr) / this.camZoom);
     for (const a of this.matchState.athletes) {
       if (a.team !== this.matchState.activeTeam) continue;
       const d = Math.hypot(wx - a.x, wy - a.y);
@@ -956,33 +986,27 @@ export class PitchScene extends Phaser.Scene {
     return best;
   }
 
-  private syncTextOrientations(): void {
-    const textRot = -this.camRotation;
-    for (const t of this.athleteNumTexts.values()) {
-      t.setRotation(textRot);
-    }
-    for (const t of this.athleteRoleTexts.values()) {
-      t.setRotation(textRot);
-    }
-    for (const c of this.callouts) {
-      c.textObj.setRotation(textRot);
-    }
-  }
-
   private updateCameraLayout(): void {
-    const cam = this.cameras.main;
-    if (!cam) return;
+    const canvas = this.canvas;
+    if (!canvas) return;
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
-    const vw = this.scale.width;
-    const vh = this.scale.height;
-    const cssW = vw / dpr;
-    const cssH = vh / dpr;
+    this.dpr = dpr;
+    const cssW = Math.max(1, window.innerWidth);
+    const cssH = Math.max(1, window.innerHeight);
+    const vw = Math.max(1, Math.round(cssW * dpr));
+    const vh = Math.max(1, Math.round(cssH * dpr));
+
+    if (canvas.width !== vw || canvas.height !== vh) {
+      canvas.width = vw;
+      canvas.height = vh;
+    }
+    this.canvasWidth = vw;
+    this.canvasHeight = vh;
 
     const portrait = cssH > cssW;
     this.isPortrait = portrait;
     // Rotate camera -90 deg in portrait so Blue (world left) sits at the bottom and Red (world right) at the top
     this.camRotation = portrait ? -Math.PI / 2 : 0;
-    cam.setRotation(this.camRotation);
 
     // Reserve clean top/bottom margins for the HTML scoreboard & bottom athlete card (in CSS px, scaled by DPR)
     let topSafeCss: number;
@@ -1015,16 +1039,16 @@ export class PitchScene extends Phaser.Scene {
     const zoomY = availH / fitH;
     const zoom = Math.min(zoomX, zoomY);
 
-    cam.setZoom(zoom);
+    this.camZoom = zoom;
     // Offset camera so the pitch centers nicely between top HUD and bottom HUD
     const verticalBiasPx = (topSafe - bottomSafe) * 0.5;
     if (portrait) {
-      cam.centerOn(WORLD.width * 0.5 + verticalBiasPx / zoom, WORLD.height * 0.5);
+      this.camCenterX = WORLD.width * 0.5 + verticalBiasPx / zoom;
+      this.camCenterY = WORLD.height * 0.5;
     } else {
-      cam.centerOn(WORLD.width * 0.5, WORLD.height * 0.5 - verticalBiasPx / zoom);
+      this.camCenterX = WORLD.width * 0.5;
+      this.camCenterY = WORLD.height * 0.5 - verticalBiasPx / zoom;
     }
-
-    this.syncTextOrientations();
   }
 
   public update(_time: number, deltaMs: number): void {
@@ -1187,14 +1211,14 @@ export class PitchScene extends Phaser.Scene {
       if (ev.type === 'goal') {
         this.audio?.playSfx('whistle', { volume: 0.7 });
         this.audio?.playSfx('goal', { volume: 0.95 });
-        this.cameras.main.shake(220, 0.009);
+        this.shakeCamera(220, 0.009);
         if (navigator.vibrate) navigator.vibrate([30, 40, 50]);
         this.spawnGoalConfetti(ev.x, ev.y);
       } else if (ev.type === 'heavy_hit') {
         this.audio?.playSfx('heavy_hit', { volume: 0.75 + ev.intensity * 0.25, jitter: 0.06 });
         this.spawnSparks(ev.x, ev.y, 18, 0xfbbf24, 340);
         this.spawnRing(ev.x, ev.y, 12, 68, 0xfbbf24, 0.28);
-        this.cameras.main.shake(120, 0.006 * ev.intensity);
+        this.shakeCamera(120, 0.006 * ev.intensity);
         if (!this.isOnlineGuest()) this.hitStopTimer = 0.032;
         if (navigator.vibrate) navigator.vibrate(20);
       } else if (ev.type === 'kick') {
@@ -1207,7 +1231,7 @@ export class PitchScene extends Phaser.Scene {
         this.audio?.playSfx('bumper', { volume: 0.6 + ev.intensity * 0.35, jitter: 0.1 });
         this.spawnSparks(ev.x, ev.y, 14, 0xfacc15, 290);
         this.spawnRing(ev.x, ev.y, 20, 62, 0xfacc15, 0.25);
-        this.cameras.main.shake(70, 0.003);
+        this.shakeCamera(70, 0.003);
       } else if (ev.type === 'wall') {
         this.audio?.playSfx('wall', { volume: 0.3 + ev.intensity * 0.4, jitter: 0.08 });
         this.spawnSparks(ev.x, ev.y, 6, 0x94a3b8, 150);
@@ -1215,7 +1239,7 @@ export class PitchScene extends Phaser.Scene {
         this.audio?.playSfx('post', { volume: 0.7 + ev.intensity * 0.3, jitter: 0.05 });
         this.spawnSparks(ev.x, ev.y, 14, 0xffffff, 260);
         this.spawnRing(ev.x, ev.y, 10, 44, 0xffffff, 0.22);
-        this.cameras.main.shake(90, 0.004);
+        this.shakeCamera(90, 0.004);
       } else if (ev.type === 'boost') {
         this.audio?.playSfx('boost', { volume: 0.85 });
         this.spawnSparks(ev.x, ev.y, 16, 0x22d3ee, 300);
@@ -1235,7 +1259,7 @@ export class PitchScene extends Phaser.Scene {
 
     this.audio?.playSfx('whistle', { volume: 0.7 });
     this.audio?.playSfx('goal', { volume: 0.95 });
-    this.cameras.main.shake(220, 0.009);
+    this.shakeCamera(220, 0.009);
     if (navigator.vibrate) navigator.vibrate([30, 40, 50]);
 
     // Confetti burst across the pitch!
@@ -1368,24 +1392,14 @@ export class PitchScene extends Phaser.Scene {
   private spawnCallout(x: number, y: number, label: string, colorHex: string): void {
     const sx = this.isPortrait ? x + 16 : x;
     const sy = this.isPortrait ? y : y - 16;
-    const textRes = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
-    const textObj = this.add
-      .text(sx, sy, label, {
-        fontFamily: '"PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color: colorHex,
-        stroke: '#09131d',
-        strokeThickness: 4,
-        resolution: textRes,
-      })
-      .setOrigin(0.5)
-      .setRotation(-this.camRotation)
-      .setDepth(14);
-    this.callouts.push({ textObj, vy: -52, life: 0.9, maxLife: 0.9 });
+    this.callouts.push({ x: sx, y: sy, label, colorHex, vy: -52, life: 0.9, maxLife: 0.9 });
   }
 
   private updateParticles(dt: number): void {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      if (this.shakeTimer <= 0) this.shakeIntensity = 0;
+    }
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const p = this.sparks[i];
       p.x += p.vx * dt;
@@ -1422,13 +1436,11 @@ export class PitchScene extends Phaser.Scene {
       const c = this.callouts[i];
       c.life -= dt;
       if (this.isPortrait) {
-        c.textObj.x += -c.vy * dt;
+        c.x += -c.vy * dt;
       } else {
-        c.textObj.y += c.vy * dt;
+        c.y += c.vy * dt;
       }
-      c.textObj.setAlpha(Math.max(0, c.life / c.maxLife));
       if (c.life <= 0) {
-        c.textObj.destroy();
         this.callouts.splice(i, 1);
       }
     }
@@ -1437,8 +1449,15 @@ export class PitchScene extends Phaser.Scene {
   // ---- Vector Rendering ----
 
   private drawStaticPitch(): void {
-    const g = this.pitchGfx;
-    g.clear();
+    const scale = 2;
+    const offscreen = document.createElement('canvas');
+    offscreen.width = WORLD.width * scale;
+    offscreen.height = WORLD.height * scale;
+    const octx = offscreen.getContext('2d');
+    if (!octx) return;
+    octx.scale(scale, scale);
+    const g = new CanvasGraphics(octx);
+    this.pitchCanvas = offscreen;
 
     // Stadium dark apron background
     g.fillStyle(0x0b1622, 1);
@@ -1564,7 +1583,7 @@ export class PitchScene extends Phaser.Scene {
     }
   }
 
-  private drawGoalBox(g: Phaser.GameObjects.Graphics, side: 'left' | 'right', accent: number): void {
+  private drawGoalBox(g: CanvasGraphics, side: 'left' | 'right', accent: number): void {
     const x = side === 'left' ? PITCH.left - PITCH.goalDepth : PITCH.right;
     const y = PITCH.goalTop;
     const w = PITCH.goalDepth;
@@ -1618,8 +1637,31 @@ export class PitchScene extends Phaser.Scene {
   }
 
   private renderFrame(): void {
-    const dg = this.dynamicGfx;
-    dg.clear();
+    const ctx = this.ctx;
+    const dg = this.gfx;
+    if (!ctx || !dg) return;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0b1622';
+    ctx.fillRect(0, 0, this.canvasWidth, this.canvasHeight);
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeTimer > 0 && this.shakeDuration > 0) {
+      const mag = this.shakeIntensity * Math.min(this.canvasWidth, this.canvasHeight) * (this.shakeTimer / this.shakeDuration);
+      shakeX = (Math.random() * 2 - 1) * mag;
+      shakeY = (Math.random() * 2 - 1) * mag;
+    }
+
+    ctx.translate(this.canvasWidth * 0.5 + shakeX, this.canvasHeight * 0.5 + shakeY);
+    ctx.rotate(this.camRotation);
+    ctx.scale(this.camZoom, this.camZoom);
+    ctx.translate(-this.camCenterX, -this.camCenterY);
+
+    if (this.pitchCanvas) {
+      ctx.drawImage(this.pitchCanvas, 0, 0, WORLD.width, WORLD.height);
+    }
 
     // 1. Bumpers
     for (const b of this.matchState.bumpers) {
@@ -1728,24 +1770,44 @@ export class PitchScene extends Phaser.Scene {
       // Role-specific vector insignia
       this.drawRoleInsignia(dg, a);
 
-      // Sync text positions (offset below athlete in screen space)
-      const numT = this.athleteNumTexts.get(a.id);
-      if (numT) {
-        if (this.isPortrait) {
-          numT.setPosition(a.x - 1, a.y);
-        } else {
-          numT.setPosition(a.x, a.y + 1);
-        }
+      // Draw crisp athlete jersey number and role tag directly in Canvas 2D
+      const textRot = -this.camRotation;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+
+      // Jersey number
+      ctx.save();
+      ctx.translate(this.isPortrait ? a.x - 1 : a.x, this.isPortrait ? a.y : a.y + 1);
+      ctx.rotate(textRot);
+      ctx.font = `700 ${Math.round(a.radius * 0.68)}px "ChakraPetch", monospace`;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#0b1622';
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeText(String(a.profile.number), 0, 0);
+      ctx.fillText(String(a.profile.number), 0, 0);
+      ctx.restore();
+
+      // Role short label
+      const roleLabel = ROLE_SHORT_LABELS[a.role] ?? '';
+      if (roleLabel) {
+        ctx.save();
+        ctx.translate(
+          this.isPortrait ? a.x - (a.radius + 11) : a.x,
+          this.isPortrait ? a.y : a.y + a.radius + 11
+        );
+        ctx.rotate(textRot);
+        ctx.globalAlpha = isAimPhase ? 0.92 : 0.45;
+        ctx.font = '700 11px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#09131d';
+        ctx.fillStyle = a.team === 'blue' ? '#bae6fd' : '#fecdd3';
+        ctx.strokeText(roleLabel, 0, 0);
+        ctx.fillText(roleLabel, 0, 0);
+        ctx.restore();
       }
-      const roleT = this.athleteRoleTexts.get(a.id);
-      if (roleT) {
-        if (this.isPortrait) {
-          roleT.setPosition(a.x - (a.radius + 11), a.y);
-        } else {
-          roleT.setPosition(a.x, a.y + a.radius + 11);
-        }
-        roleT.setAlpha(isAimPhase ? 0.92 : 0.45);
-      }
+      ctx.restore();
     }
 
     // 5. Soccer Ball
@@ -1756,9 +1818,34 @@ export class PitchScene extends Phaser.Scene {
 
     // 7. Sparks, Shockwaves & Confetti
     this.renderFx();
+
+    // 8. Floating Callouts
+    if (this.callouts.length > 0) {
+      const textRot = -this.camRotation;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.font = '700 18px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#09131d';
+      for (const c of this.callouts) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(textRot);
+        ctx.globalAlpha = Math.max(0, c.life / c.maxLife);
+        ctx.fillStyle = c.colorHex;
+        ctx.strokeText(c.label, 0, 0);
+        ctx.fillText(c.label, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
-  private drawRoleInsignia(g: Phaser.GameObjects.Graphics, a: AthleteBody): void {
+  private drawRoleInsignia(g: CanvasGraphics, a: AthleteBody): void {
     const r = a.radius;
     if (a.role === 'tank') {
       // Heavy armored hexagonal/rivet ring
@@ -1796,7 +1883,7 @@ export class PitchScene extends Phaser.Scene {
     }
   }
 
-  private drawSoccerBall(g: Phaser.GameObjects.Graphics): void {
+  private drawSoccerBall(g: CanvasGraphics): void {
     const ball = this.matchState.ball;
     // Shadow
     g.fillStyle(0x000000, 0.36);
@@ -1822,8 +1909,8 @@ export class PitchScene extends Phaser.Scene {
   }
 
   private renderAimGuide(): void {
-    const ag = this.aimGfx;
-    ag.clear();
+    const ag = this.gfx;
+    if (!ag) return;
 
     if (!this.draggingAthlete || this.matchState.phase !== 'aim') return;
 
@@ -1902,8 +1989,8 @@ export class PitchScene extends Phaser.Scene {
   }
 
   private renderFx(): void {
-    const fg = this.fxGfx;
-    fg.clear();
+    const fg = this.gfx;
+    if (!fg) return;
 
     // Shockwave rings
     for (const r of this.rings) {
