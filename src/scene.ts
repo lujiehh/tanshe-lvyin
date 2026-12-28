@@ -819,6 +819,7 @@ export class PitchScene extends Phaser.Scene {
   private rebuildAthleteTexts(): void {
     this.clearAthleteTexts();
     const textRot = -this.camRotation;
+    const textRes = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
     for (const a of this.matchState.athletes) {
       const numText = this.add
         .text(this.isPortrait ? a.x - 1 : a.x, this.isPortrait ? a.y : a.y + 1, String(a.profile.number), {
@@ -828,6 +829,7 @@ export class PitchScene extends Phaser.Scene {
           color: '#ffffff',
           stroke: '#0b1622',
           strokeThickness: 3,
+          resolution: textRes,
         })
         .setOrigin(0.5)
         .setRotation(textRot)
@@ -845,6 +847,7 @@ export class PitchScene extends Phaser.Scene {
             color: a.team === 'blue' ? '#bae6fd' : '#fecdd3',
             stroke: '#09131d',
             strokeThickness: 3,
+            resolution: textRes,
           }
         )
         .setOrigin(0.5)
@@ -937,8 +940,9 @@ export class PitchScene extends Phaser.Scene {
   private findActiveAthleteAt(wx: number, wy: number): AthleteBody | null {
     let best: AthleteBody | null = null;
     let bestDist = Infinity;
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
     const zoom = this.cameras.main?.zoom || 1;
-    const minTouchWorldR = Math.min(64, 28 / zoom);
+    const minTouchWorldR = Math.min(64, (28 * dpr) / zoom);
     for (const a of this.matchState.athletes) {
       if (a.team !== this.matchState.activeTeam) continue;
       const d = Math.hypot(wx - a.x, wy - a.y);
@@ -968,36 +972,44 @@ export class PitchScene extends Phaser.Scene {
   private updateCameraLayout(): void {
     const cam = this.cameras.main;
     if (!cam) return;
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
     const vw = this.scale.width;
     const vh = this.scale.height;
+    const cssW = vw / dpr;
+    const cssH = vh / dpr;
 
-    const portrait = vh > vw;
+    const portrait = cssH > cssW;
     this.isPortrait = portrait;
     // Rotate camera -90 deg in portrait so Blue (world left) sits at the bottom and Red (world right) at the top
     this.camRotation = portrait ? -Math.PI / 2 : 0;
     cam.setRotation(this.camRotation);
 
-    // Reserve clean top/bottom margins for the HTML scoreboard & bottom athlete card
-    let topSafe: number;
-    let bottomSafe: number;
-    let sideSafe: number;
+    // Reserve clean top/bottom margins for the HTML scoreboard & bottom athlete card (in CSS px, scaled by DPR)
+    let topSafeCss: number;
+    let bottomSafeCss: number;
+    let sideSafeCss: number;
 
     if (portrait) {
-      topSafe = vh < 680 ? 96 : 108;
-      bottomSafe = vh < 680 ? 48 : 54;
-      sideSafe = 4;
+      topSafeCss = cssH < 680 ? 74 : 82;
+      bottomSafeCss = cssH < 680 ? 36 : 42;
+      sideSafeCss = 2;
     } else {
-      topSafe = vh < 450 ? 58 : 88;
-      bottomSafe = vh < 450 ? 44 : 62;
-      sideSafe = vw < 500 ? 10 : 22;
+      topSafeCss = cssH < 450 ? 54 : 84;
+      bottomSafeCss = cssH < 450 ? 40 : 58;
+      sideSafeCss = cssW < 500 ? 8 : 20;
     }
+
+    const topSafe = topSafeCss * dpr;
+    const bottomSafe = bottomSafeCss * dpr;
+    const sideSafe = sideSafeCss * dpr;
 
     const availW = Math.max(100, vw - sideSafe * 2);
     const availH = Math.max(100, vh - topSafe - bottomSafe);
 
-    // Outer stadium deck is 1316 x 768; in portrait it rotates 90 deg to 768 wide x 1316 tall
-    const fitW = portrait ? 776 : WORLD.width;
-    const fitH = portrait ? 1326 : WORLD.height;
+    // In portrait, crop outer stadium border tightly around the playable pitch (640 wide) & goals (1272 tall)
+    // so the pitch fills mobile screens much larger and clearer.
+    const fitW = portrait ? 684 : WORLD.width;
+    const fitH = portrait ? 1288 : WORLD.height;
 
     const zoomX = availW / fitW;
     const zoomY = availH / fitH;
@@ -1356,6 +1368,7 @@ export class PitchScene extends Phaser.Scene {
   private spawnCallout(x: number, y: number, label: string, colorHex: string): void {
     const sx = this.isPortrait ? x + 16 : x;
     const sy = this.isPortrait ? y : y - 16;
+    const textRes = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
     const textObj = this.add
       .text(sx, sy, label, {
         fontFamily: '"PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
@@ -1364,6 +1377,7 @@ export class PitchScene extends Phaser.Scene {
         color: colorHex,
         stroke: '#09131d',
         strokeThickness: 4,
+        resolution: textRes,
       })
       .setOrigin(0.5)
       .setRotation(-this.camRotation)

@@ -2,6 +2,10 @@
 /.gitignore
 /.assetsignore
 /cloudflare.config.ts
+/wrangler.jsonc
+/package.json
+/package-lock.json
+/tsconfig.json
 /src
 /node_modules
 /.wrangler

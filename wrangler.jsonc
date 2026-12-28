@@ -1,0 +1,13 @@
+{
+  "name": "tanshe-lvyin",
+  "compatibility_date": "2026-12-29",
+  "assets": {
+    "directory": "."
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

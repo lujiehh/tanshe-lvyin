@@ -119,18 +119,39 @@ function boot(): void {
     // ignore URL parse issues
   }
 
+  const getDpr = (): number => Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+  const initialDpr = getDpr();
+
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game-container',
     backgroundColor: '#0b1622',
     antialias: true,
+    roundPixels: false,
     scale: {
-      mode: Phaser.Scale.RESIZE,
-      width: window.innerWidth,
-      height: window.innerHeight,
+      mode: Phaser.Scale.NONE,
+      width: Math.max(1, Math.round(window.innerWidth * initialDpr)),
+      height: Math.max(1, Math.round(window.innerHeight * initialDpr)),
+      zoom: 1 / initialDpr,
     },
     scene: [scene],
   });
+
+  const syncHiDpiScale = (): void => {
+    const dpr = getDpr();
+    const w = Math.max(1, Math.round(window.innerWidth * dpr));
+    const h = Math.max(1, Math.round(window.innerHeight * dpr));
+    game.scale.setZoom(1 / dpr);
+    game.scale.resize(w, h);
+  };
+
+  window.addEventListener('resize', syncHiDpiScale);
+  window.addEventListener('orientationchange', () => {
+    window.setTimeout(syncHiDpiScale, 80);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncHiDpiScale);
+  }
 
   // Unlock audio on first keyboard interaction as well
   window.addEventListener(
