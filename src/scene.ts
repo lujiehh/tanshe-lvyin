@@ -1156,6 +1156,7 @@ export class PitchScene {
           areBodiesSettled(this.matchState) || this.matchState.settleElapsed >= RULES.maxSettleTime;
         if (settled) {
           stopAllBodies(this.matchState);
+          this.ejectAthletesFromGoals();
           this.switchTurn(false);
           return;
         }
@@ -1180,6 +1181,61 @@ export class PitchScene {
         if (this.netSyncAccum >= 0.05) {
           this.broadcastHostState();
         }
+      }
+    }
+  }
+
+  private ejectAthletesFromGoals(): void {
+    const ejected: AthleteBody[] = [];
+    for (const a of this.matchState.athletes) {
+      if (a.x - a.radius < PITCH.left) {
+        a.x = PITCH.left + a.radius + 6;
+        a.y = Math.max(PITCH.top + a.radius + 6, Math.min(PITCH.bottom - a.radius - 6, a.y));
+        ejected.push(a);
+      } else if (a.x + a.radius > PITCH.right) {
+        a.x = PITCH.right - a.radius - 6;
+        a.y = Math.max(PITCH.top + a.radius + 6, Math.min(PITCH.bottom - a.radius - 6, a.y));
+        ejected.push(a);
+      }
+    }
+    if (ejected.length === 0) return;
+
+    // Separate ejected athletes cleanly from the ball and other athletes without pushing anyone back into the goal
+    const ball = this.matchState.ball;
+    for (let iter = 0; iter < 8; iter++) {
+      for (const a of ejected) {
+        // Push away from ball (never move the ball)
+        const bdx = a.x - ball.x;
+        const bdy = a.y - ball.y;
+        const bMin = a.radius + ball.radius + 3;
+        const bDistSq = bdx * bdx + bdy * bdy;
+        if (bDistSq < bMin * bMin) {
+          const dist = Math.sqrt(bDistSq) || 0.001;
+          const nx = bDistSq > 1e-6 ? bdx / dist : a.x < PITCH.centerX ? 1 : -1;
+          const ny = bDistSq > 1e-6 ? bdy / dist : 0;
+          a.x = ball.x + nx * bMin;
+          a.y = ball.y + ny * bMin;
+        }
+
+        // Push away from other athletes
+        for (const other of this.matchState.athletes) {
+          if (other === a) continue;
+          const dx = a.x - other.x;
+          const dy = a.y - other.y;
+          const minD = a.radius + other.radius + 3;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < minD * minD) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const nx = distSq > 1e-6 ? dx / dist : a.x < PITCH.centerX ? 1 : -1;
+            const ny = distSq > 1e-6 ? dy / dist : 1;
+            a.x = other.x + nx * minD;
+            a.y = other.y + ny * minD;
+          }
+        }
+
+        // Keep strictly inside playable pitch bounds
+        a.x = Math.max(PITCH.left + a.radius + 4, Math.min(PITCH.right - a.radius - 4, a.x));
+        a.y = Math.max(PITCH.top + a.radius + 4, Math.min(PITCH.bottom - a.radius - 4, a.y));
       }
     }
   }
