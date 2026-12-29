@@ -1,6 +1,7 @@
 import { ATHLETE_PROFILES, BUMPER_LAYOUT, DEFAULT_FORMATION, FORMATIONS, PITCH, RULES } from './config';
 import { buildInviteLink, sanitizeRoomCode } from './network';
 import {
+  AIDifficulty,
   AthleteBody,
   FormationId,
   GameMode,
@@ -10,8 +11,14 @@ import {
   TeamId,
 } from './types';
 
+const DIFF_LABELS: Record<AIDifficulty, string> = {
+  easy: '简单',
+  normal: '普通',
+  hard: '困难',
+};
+
 export interface UICallbacks {
-  onStart: (mode: GameMode, formations: TeamFormations) => void;
+  onStart: (mode: GameMode, formations: TeamFormations, aiDifficulty: AIDifficulty) => void;
   onFormationsChange: (formations: TeamFormations, changedTeam: TeamId) => void;
   onReturnToTitle: () => void;
   onRestart: () => void;
@@ -61,6 +68,8 @@ export class UIManager {
   private modePvpBtn: HTMLButtonElement;
   private modeAiBtn: HTMLButtonElement;
   private modeOnlineBtn: HTMLButtonElement;
+  private aiDiffPanel: HTMLElement;
+  private aiDiffButtons: HTMLButtonElement[];
   private startBtn: HTMLButtonElement;
   private playAgainBtn: HTMLButtonElement;
   private changeFormationBtn: HTMLButtonElement;
@@ -120,6 +129,7 @@ export class UIManager {
   private vicRed: HTMLElement;
 
   private selectedMode: GameMode = 'ai';
+  private selectedDifficulty: AIDifficulty = 'normal';
   private selectedFormations: TeamFormations = {
     blue: DEFAULT_FORMATION,
     red: DEFAULT_FORMATION,
@@ -173,6 +183,8 @@ export class UIManager {
     this.modePvpBtn = document.getElementById('mode-pvp') as HTMLButtonElement;
     this.modeAiBtn = document.getElementById('mode-ai') as HTMLButtonElement;
     this.modeOnlineBtn = document.getElementById('mode-online') as HTMLButtonElement;
+    this.aiDiffPanel = document.getElementById('ai-diff-panel')!;
+    this.aiDiffButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-diff-btn[data-diff]'));
     this.startBtn = document.getElementById('btn-start') as HTMLButtonElement;
     this.playAgainBtn = document.getElementById('btn-play-again') as HTMLButtonElement;
     this.changeFormationBtn = document.getElementById('btn-change-formation') as HTMLButtonElement;
@@ -411,6 +423,16 @@ export class UIManager {
       });
     }
 
+    for (const btn of this.aiDiffButtons) {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.diff as AIDifficulty | undefined;
+        if (!diff) return;
+        this.callbacks.onUiClick();
+        this.selectedDifficulty = diff;
+        this.updateModeUI();
+      });
+    }
+
     this.startBtn.addEventListener('click', () => {
       if (this.startBtn.disabled) return;
       this.callbacks.onUiClick();
@@ -422,7 +444,7 @@ export class UIManager {
         this.updateFormationUI();
         return;
       }
-      this.callbacks.onStart(this.selectedMode, { ...this.selectedFormations });
+      this.callbacks.onStart(this.selectedMode, { ...this.selectedFormations }, this.selectedDifficulty);
     });
 
     this.playAgainBtn.addEventListener('click', () => {
@@ -539,11 +561,16 @@ export class UIManager {
 
     const isOnline = this.selectedMode === 'online';
     this.onlinePanel.classList.toggle('hidden', !isOnline);
+    this.aiDiffPanel.classList.toggle('hidden', this.selectedMode !== 'ai');
+    for (const btn of this.aiDiffButtons) {
+      btn.classList.toggle('selected', btn.dataset.diff === this.selectedDifficulty);
+    }
 
     if (!isOnline) {
       this.blueFormationLabel.textContent = '蓝队阵型';
-      this.redFormationLabel.textContent = this.selectedMode === 'ai' ? '电脑红队阵型' : '红队阵型';
-      this.startBtn.classList.remove('hidden');
+      this.redFormationLabel.textContent =
+        this.selectedMode === 'ai' ? `电脑红队(${DIFF_LABELS[this.selectedDifficulty]})` : '红队阵型';
+      this.startBtn.classList.remove('hidden', 'ready-cancel');
       this.startBtn.disabled = false;
       this.startBtn.textContent = '开始比赛';
       return;
@@ -758,7 +785,8 @@ export class UIManager {
       this.restartBtn.classList.toggle('hidden', online.role === 'guest');
     } else {
       this.blueTeamName.textContent = '蓝队';
-      this.redTeamName.textContent = state.mode === 'ai' ? '电脑红队' : '红队';
+      this.redTeamName.textContent =
+        state.mode === 'ai' ? `电脑(${DIFF_LABELS[state.aiDifficulty ?? 'normal']})` : '红队';
       this.restartBtn.classList.remove('hidden');
     }
 

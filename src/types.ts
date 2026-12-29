@@ -11,6 +11,8 @@ export interface TeamFormations {
 
 export type GameMode = 'pvp' | 'ai' | 'online';
 
+export type AIDifficulty = 'easy' | 'normal' | 'hard';
+
 export type NetworkRole = 'none' | 'host' | 'guest';
 
 export type ConnectionStatus =
@@ -129,6 +131,7 @@ export interface PhysicsEvent {
 export interface MatchState {
   screen: ScreenState;
   mode: GameMode;
+  aiDifficulty: AIDifficulty;
   formations: TeamFormations;
   phase: TurnPhase;
   activeTeam: TeamId;

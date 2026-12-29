@@ -570,6 +570,69 @@
       box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
     }
 
+    /* AI Difficulty Selector */
+    .ai-diff-panel {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 13px;
+      background: rgba(7, 15, 25, 0.72);
+      border: 1px solid rgba(251, 113, 133, 0.28);
+    }
+
+    .ai-diff-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fda4af;
+      white-space: nowrap;
+    }
+
+    .ai-diff-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      flex: 1;
+    }
+
+    .ai-diff-btn {
+      min-height: 36px;
+      padding: 4px 6px;
+      border-radius: 9px;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: #cbd5e1;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      transition: all 0.14s ease;
+    }
+
+    .ai-diff-btn .d-name {
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .ai-diff-btn .d-sub {
+      font-size: 10px;
+      opacity: 0.78;
+      line-height: 1.1;
+    }
+
+    .ai-diff-btn.selected {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.52), rgba(251, 113, 133, 0.28));
+      border-color: #fb7185;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(251, 113, 133, 0.35);
+    }
+
     /* Formation Picker Panel */
     .formation-section {
       width: 100%;
@@ -876,6 +939,20 @@
         padding: 6px 6px;
         font-size: 13px;
         white-space: nowrap;
+      }
+      .ai-diff-panel {
+        padding: 5px 8px;
+        gap: 6px;
+      }
+      .ai-diff-btn {
+        min-height: 34px;
+        padding: 3px 4px;
+      }
+      .ai-diff-btn .d-name {
+        font-size: 12px;
+      }
+      .ai-diff-btn .d-sub {
+        font-size: 9px;
       }
       .formation-section {
         padding: 8px;
@@ -1733,6 +1810,25 @@
         <button id="mode-online" class="mode-btn" type="button">房间联机</button>
       </div>
 
+      <!-- AI Difficulty Selector -->
+      <div id="ai-diff-panel" class="ai-diff-panel">
+        <span class="ai-diff-label">人机难度</span>
+        <div class="ai-diff-group">
+          <button class="ai-diff-btn" type="button" data-diff="easy">
+            <span class="d-name">简单</span>
+            <span class="d-sub">休闲入门</span>
+          </button>
+          <button class="ai-diff-btn selected" type="button" data-diff="normal">
+            <span class="d-name">普通</span>
+            <span class="d-sub">防守解围</span>
+          </button>
+          <button class="ai-diff-btn" type="button" data-diff="hard">
+            <span class="d-name">困难</span>
+            <span class="d-sub">反弹折射</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Online Multiplayer Room Panel -->
       <div id="online-panel" class="online-panel hidden">
         <div id="online-entry-view">
@@ -1915,6 +2011,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=14"></script>
+  <script src="dist/bundle.js?v=15"></script>
 </body>
 </html>

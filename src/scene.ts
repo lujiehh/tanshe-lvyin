@@ -16,6 +16,7 @@ import {
 import { RoomNetworkManager } from './network';
 import { areBodiesSettled, predictAimTrajectory, stepPhysics, stopAllBodies } from './physics';
 import {
+  AIDifficulty,
   AthleteBody,
   GameMode,
   MatchState,
@@ -144,6 +145,7 @@ export class PitchScene {
     blue: DEFAULT_FORMATION,
     red: DEFAULT_FORMATION,
   };
+  private selectedDifficulty: AIDifficulty = 'normal';
 
   private isPortrait = false;
   private camRotation = 0;
@@ -266,11 +268,13 @@ export class PitchScene {
   private createInitialMatchState(
     mode: GameMode,
     screen: 'title' | 'playing',
-    formations: TeamFormations
+    formations: TeamFormations,
+    aiDifficulty: AIDifficulty = this.selectedDifficulty
   ): MatchState {
     const state: MatchState = {
       screen,
       mode,
+      aiDifficulty,
       formations: { blue: formations.blue, red: formations.red },
       phase: 'aim',
       activeTeam: 'blue',
@@ -413,7 +417,14 @@ export class PitchScene {
     }
   }
 
-  public startNewMatch(mode: GameMode, formations?: Partial<TeamFormations>): void {
+  public startNewMatch(
+    mode: GameMode,
+    formations?: Partial<TeamFormations>,
+    aiDifficulty?: AIDifficulty
+  ): void {
+    if (aiDifficulty) {
+      this.selectedDifficulty = aiDifficulty;
+    }
     if (formations) {
       if (formations.blue && FORMATIONS[formations.blue]) {
         this.selectedFormations.blue = formations.blue;
@@ -425,7 +436,12 @@ export class PitchScene {
     this.audio?.unlockAndStart();
     this.paused = false;
     this.ui?.hideDisconnectOverlay();
-    this.matchState = this.createInitialMatchState(mode, 'playing', this.selectedFormations);
+    this.matchState = this.createInitialMatchState(
+      mode,
+      'playing',
+      this.selectedFormations,
+      this.selectedDifficulty
+    );
     this.draggingAthlete = null;
     this.hoveredAthlete = null;
     this.activePointerId = null;
@@ -489,7 +505,7 @@ export class PitchScene {
   }
 
   public restartCurrentMatch(): void {
-    this.startNewMatch(this.matchState.mode, this.matchState.formations);
+    this.startNewMatch(this.matchState.mode, this.matchState.formations, this.matchState.aiDifficulty);
   }
 
   public returnToTitle(): void {
@@ -1139,7 +1155,7 @@ export class PitchScene {
       // Optional AI turn
       if (this.matchState.mode === 'ai' && this.matchState.activeTeam === 'red') {
         if (!this.aiPlannedShot) {
-          this.aiPlannedShot = computeAIShot(this.matchState, 'red');
+          this.aiPlannedShot = computeAIShot(this.matchState, 'red', this.matchState.aiDifficulty);
           this.aiThinkTimer = 0.72;
         } else {
           this.aiThinkTimer -= dt;

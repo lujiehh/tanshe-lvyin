@@ -1,7 +1,7 @@
 import { AudioController } from './audio';
 import { RoomNetworkManager, sanitizeRoomCode } from './network';
 import { PitchScene } from './scene';
-import { GameHandle, GameMode, TeamFormations, TeamId } from './types';
+import { AIDifficulty, GameHandle, GameMode, TeamFormations, TeamId } from './types';
 import { UIManager } from './ui';
 
 function boot(): void {
@@ -35,11 +35,11 @@ function boot(): void {
   });
 
   ui = new UIManager({
-    onStart: (mode: GameMode, formations: TeamFormations) => {
+    onStart: (mode: GameMode, formations: TeamFormations, aiDifficulty: AIDifficulty) => {
       if (mode === 'online') {
         if (net.getRole() !== 'host' || !net.isConnected() || !ui.isGuestReady()) return;
       }
-      scene.startNewMatch(mode, formations);
+      scene.startNewMatch(mode, formations, aiDifficulty);
     },
     onFormationsChange: (formations: TeamFormations, changedTeam: TeamId) => {
       scene.setFormations(formations);
