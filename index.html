@@ -1180,95 +1180,178 @@
       transform: none;
     }
 
+    .title-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .help-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: #bae6fd;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .help-pill-btn:hover {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
+
+    .help-pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* Gameplay Guide Modal */
+    .help-card {
+      text-align: left;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .help-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .help-title {
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: #f8fafc;
+    }
+
+    .help-close-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .help-close-btn:hover {
+      border-color: #38bdf8;
+      background: rgba(51, 65, 85, 0.95);
+    }
+
+    .help-section {
+      background: rgba(7, 15, 25, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .help-section-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #7dd3fc;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .help-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+
+    .help-list strong {
+      color: #f8fafc;
+    }
+
+    .help-role-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .help-role-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 6px 9px;
+      font-size: 12.5px;
+      line-height: 1.35;
+      color: #cbd5e1;
+    }
+
+    .help-role-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #38bdf8);
+      color: #ffffff;
+      font-family: 'ChakraPetch', monospace;
+      font-size: 13px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .help-role-item strong {
+      color: #f8fafc;
+      margin-right: 4px;
+    }
+
     .disconnect-badge {
       background: rgba(239, 68, 68, 0.2);
       border-color: rgba(248, 113, 113, 0.55);
       color: #fca5a5;
     }
 
-    .manual-toggle-row {
-      display: flex;
-      justify-content: center;
-      margin-top: 2px;
-    }
-
-    .manual-toggle-btn {
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px dashed rgba(56, 189, 248, 0.45);
-      color: #7dd3fc;
-      border-radius: 10px;
-      padding: 5px 12px;
-      font-size: 12px;
-      font-weight: 700;
-      font-family: inherit;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-
-    .manual-toggle-btn:hover {
-      background: rgba(56, 189, 248, 0.22);
-      border-color: #38bdf8;
-    }
-
-    .manual-toggle-btn.highlight {
-      background: rgba(250, 204, 21, 0.18);
-      border-color: #facc15;
-      color: #fef08a;
-    }
-
-    .manual-drawer {
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 12px;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .manual-desc {
-      font-size: 12px;
-      color: #cbd5e1;
-      line-height: 1.4;
-    }
-
-    .manual-row {
-      display: flex;
-      gap: 6px;
-      align-items: stretch;
-    }
-
-    .manual-input {
-      flex: 1;
-      min-width: 0;
-      min-height: 38px;
-      padding: 6px 10px;
-      border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      background: rgba(7, 15, 25, 0.92);
-      color: #f8fafc;
-      font-family: monospace;
-      font-size: 12px;
-      outline: none;
-      user-select: text;
-      -webkit-user-select: text;
-    }
-
-    .manual-input:focus {
-      border-color: #38bdf8;
-    }
-
-    .manual-msg {
-      font-size: 12px;
-      font-weight: 600;
-      color: #93c5fd;
-    }
-
-    .manual-msg.err {
-      color: #fca5a5;
-    }
-
     @media (max-width: 660px) {
+      .help-pill-btn {
+        font-size: 11px;
+        padding: 2px 10px;
+      }
+      .help-title {
+        font-size: 18px;
+      }
+      .help-section {
+        padding: 8px 10px;
+      }
+      .help-list {
+        font-size: 12px;
+      }
+      .help-role-item {
+        font-size: 12px;
+        padding: 5px 8px;
+      }
       .online-panel {
         padding: 10px;
         gap: 8px;
@@ -1320,17 +1403,6 @@
         line-height: 1.35;
         word-break: break-word;
       }
-      .manual-drawer {
-        padding: 8px;
-        gap: 6px;
-      }
-      .manual-row {
-        flex-wrap: wrap;
-      }
-      .manual-input {
-        min-width: 140px;
-        min-height: 34px;
-      }
     }
   </style>
 </head>
@@ -1364,6 +1436,9 @@
       </div>
 
       <div class="hud-actions">
+        <button id="btn-help-hud" class="icon-btn" type="button" aria-label="玩法说明">
+          <span>?</span><span class="btn-text">玩法</span>
+        </button>
         <button id="btn-formation" class="icon-btn" type="button" aria-label="调整阵型">
           <span>⊞</span><span id="btn-formation-text" class="btn-text">阵型</span>
         </button>
@@ -1416,7 +1491,10 @@
   <!-- Title Screen Overlay -->
   <div id="title-overlay" class="modal-overlay">
     <div class="modal-card">
-      <div class="title-badge">2D 物理弹射足球</div>
+      <div class="title-top-row">
+        <div class="title-badge">2D 物理弹射足球</div>
+        <button id="btn-help-title" class="help-pill-btn" type="button">? 玩法说明</button>
+      </div>
       <h1 class="game-title">弹射绿茵</h1>
       <p class="game-subtitle">
         双方各 5 名特色球员交替出击，拖拽蓄力撞击足球入网，先入 3 球获胜！
@@ -1458,24 +1536,6 @@
             <span id="online-status-dot" class="status-dot waiting"></span>
             <span id="online-status-text">正在创建房间...</span>
           </div>
-        </div>
-
-        <div id="manual-toggle-row" class="manual-toggle-row">
-          <button id="btn-toggle-manual" class="manual-toggle-btn" type="button">口令直连（免服务器备用） ▾</button>
-        </div>
-
-        <div id="manual-drawer" class="manual-drawer hidden">
-          <div class="manual-desc">若房间码连接受限，可通过聊天软件互发口令直接建立 P2P 连接：</div>
-          <div class="manual-row">
-            <button id="btn-manual-host" class="mini-btn" type="button">房主：生成邀请口令</button>
-            <input id="input-manual-out" class="manual-input" type="text" readonly placeholder="生成的邀请/应答口令会显示在这里">
-            <button id="btn-manual-copy" class="mini-btn" type="button">复制</button>
-          </div>
-          <div class="manual-row">
-            <input id="input-manual-in" class="manual-input" type="text" placeholder="粘贴好友发来的 TS1- 邀请口令 或 TS2- 应答口令">
-            <button id="btn-manual-apply" class="mini-btn" type="button">确认配对</button>
-          </div>
-          <div id="manual-msg" class="manual-msg hidden"></div>
         </div>
       </div>
 
@@ -1572,6 +1632,62 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=2"></script>
+  <!-- Gameplay Guide Overlay -->
+  <div id="help-overlay" class="modal-overlay hidden">
+    <div class="modal-card help-card">
+      <div class="help-header">
+        <h2 class="help-title">⚽ 弹射绿茵 · 玩法说明</h2>
+        <button id="btn-help-close" class="help-close-btn" type="button" aria-label="关闭玩法说明">✕</button>
+      </div>
+
+      <div class="help-section">
+        <div class="help-section-title">🎯 操作与胜负规则</div>
+        <ul class="help-list">
+          <li><strong>蓄力弹射</strong>：轮到己方回合时，按住任意己方球员向后拖拽蓄力，松手即可弹射出击撞击足球。</li>
+          <li><strong>取消出脚</strong>：拖拽距离拉回球员附近再松手，即可取消本次蓄力重新选人。</li>
+          <li><strong>回合与获胜</strong>：双方交替出击，每回合限时 <strong>20 秒</strong>（超时自动换边），先把足球撞进对方球门 <strong>3 次</strong> 即获胜！</li>
+        </ul>
+      </div>
+
+      <div class="help-section">
+        <div class="help-section-title">⚡ 5 大特色球员</div>
+        <div class="help-role-grid">
+          <div class="help-role-item">
+            <span class="help-role-num">1</span>
+            <div><strong>重型坦克</strong>超大质量与体型，撞击力惊人，守门卡位极稳。</div>
+          </div>
+          <div class="help-role-item">
+            <span class="help-role-num">9</span>
+            <div><strong>疾风前锋</strong>冲刺极快、滑行距离超长，适合长途奔袭补射。</div>
+          </div>
+          <div class="help-role-item">
+            <span class="help-role-num">8</span>
+            <div><strong>稳健中场</strong>速度、质量与弹性均衡，控球与做球最顺手。</div>
+          </div>
+          <div class="help-role-item">
+            <span class="help-role-num">4</span>
+            <div><strong>弹跳后卫</strong>超高弹性，碰撞后角度反弹剧烈，擅长打折射球。</div>
+          </div>
+          <div class="help-role-item">
+            <span class="help-role-num">10</span>
+            <div><strong>精准射手</strong>拥有超长双段反弹瞄准线与射门加成，狙击死角利器。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="help-section">
+        <div class="help-section-title">🏟️ 球场机关与联机模式</div>
+        <ul class="help-list">
+          <li><strong>四角弹跳柱</strong>：撞击后会把球员或足球高速弹开，可巧妙利用打折线球。</li>
+          <li><strong>疾风加速道具（&gt;&gt;）</strong>：场上随机刷新，球员触碰后立刻获得额外爆发加速。</li>
+          <li><strong>房间联机</strong>：房主执蓝队点击「创建房间」后，发送「邀请链接」或 6 位房间码给好友，好友加入执红队即可实时对战。</li>
+        </ul>
+      </div>
+
+      <button id="btn-help-ok" class="primary-btn" type="button">我知道了</button>
+    </div>
+  </div>
+
+  <script src="dist/bundle.js?v=3"></script>
 </body>
 </html>

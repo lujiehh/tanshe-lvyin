@@ -528,7 +528,7 @@ export class RoomNetworkManager {
       this.signalingBackend = '';
       this.setStatus(
         'waiting',
-        '云端信令受限（当前网络或安全策略拦截了外部连接），同浏览器可直接加入，跨设备请使用下方「口令直连」'
+        '云端信令受限（当前网络可能拦截了外部连接），同浏览器可直接加入，跨设备请切换网络后重试'
       );
     }
   }
@@ -615,7 +615,7 @@ export class RoomNetworkManager {
 
   private diagnoseGuestFailure(code: string): string {
     if (!this.isAnyCloudSignalingReady()) {
-      return '无法连接云端信令服务器（可能被网络或环境安全策略拦截），请点击下方「口令直连」免服务器联机';
+      return '无法连接云端信令服务器（可能被当前网络限制），请检查网络或切换 Wi-Fi / 流量后重试';
     }
     if (this.gotRemoteAnswer) {
       return '已找到房间，但 P2P 通道建立超时（受防火墙或对称型 NAT 限制），请重试或切换网络';
@@ -623,7 +623,7 @@ export class RoomNetworkManager {
     if (this.peerJsNotFound && !this.mqttReady) {
       return `未找到房间 ${code}，请确认房主仍在等待界面且房间码无误`;
     }
-    return `未找到房间 ${code} 或房主无响应，请确认房间码无误（跨网络受限时可使用「口令直连」）`;
+    return `未找到房间 ${code} 或房主无响应，请确认房间码无误并重试`;
   }
 
   public reconnect(): void {
@@ -1019,7 +1019,7 @@ export class RoomNetworkManager {
       this.signalingState = 'blocked';
       this.setStatus(
         'connecting',
-        '云端信令受限，正在尝试同浏览器通道...（跨设备请使用下方「口令直连」）'
+        '云端信令受限，正在尝试同浏览器通道...'
       );
       // Fail fast after 1.8s if BroadcastChannel doesn't answer
       if (this.connectTimeoutTimer !== null) {
@@ -1033,7 +1033,7 @@ export class RoomNetworkManager {
         this.roomCode = code;
         this.setStatus(
           'error',
-          '无法连接云端信令服务器（可能被网络或环境安全策略拦截），请点击下方「口令直连」免服务器联机'
+          '无法连接云端信令服务器（可能被当前网络限制），请检查网络或切换 Wi-Fi / 流量后重试'
         );
       }, 1800);
     }

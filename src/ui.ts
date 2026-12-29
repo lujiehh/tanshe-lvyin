@@ -22,9 +22,6 @@ export interface UICallbacks {
   onLeaveRoom: () => void;
   onReconnect: () => void;
   onBackToLocal: () => void;
-  onCreateManualOffer: () => Promise<string>;
-  onAcceptManualOffer: (code: string) => Promise<string>;
-  onAcceptManualAnswer: (code: string) => Promise<void>;
 }
 
 export class UIManager {
@@ -33,6 +30,7 @@ export class UIManager {
   private titleOverlay: HTMLElement;
   private victoryOverlay: HTMLElement;
   private disconnectOverlay: HTMLElement;
+  private helpOverlay: HTMLElement;
   private bannerOverlay: HTMLElement;
   private bannerBox: HTMLElement;
   private bannerTitle: HTMLElement;
@@ -85,17 +83,11 @@ export class UIManager {
   private onlineStatusDot: HTMLElement;
   private onlineStatusText: HTMLElement;
 
-  // Manual pairing elements
-  private manualToggleRow: HTMLElement;
-  private toggleManualBtn: HTMLButtonElement;
-  private manualDrawer: HTMLElement;
-  private manualHostBtn: HTMLButtonElement;
-  private manualOutInput: HTMLInputElement;
-  private manualCopyBtn: HTMLButtonElement;
-  private manualInInput: HTMLInputElement;
-  private manualApplyBtn: HTMLButtonElement;
-  private manualMsg: HTMLElement;
-  private manualOpen = false;
+  // Gameplay guide modal elements
+  private helpTitleBtn: HTMLButtonElement;
+  private helpHudBtn: HTMLButtonElement;
+  private helpCloseBtn: HTMLButtonElement;
+  private helpOkBtn: HTMLButtonElement;
 
   // Disconnect modal elements
   private disconnectReason: HTMLElement;
@@ -140,6 +132,7 @@ export class UIManager {
     this.titleOverlay = document.getElementById('title-overlay')!;
     this.victoryOverlay = document.getElementById('victory-overlay')!;
     this.disconnectOverlay = document.getElementById('disconnect-overlay')!;
+    this.helpOverlay = document.getElementById('help-overlay')!;
     this.bannerOverlay = document.getElementById('banner-overlay')!;
     this.bannerBox = document.getElementById('banner-box')!;
     this.bannerTitle = document.getElementById('banner-title')!;
@@ -191,15 +184,10 @@ export class UIManager {
     this.onlineStatusDot = document.getElementById('online-status-dot')!;
     this.onlineStatusText = document.getElementById('online-status-text')!;
 
-    this.manualToggleRow = document.getElementById('manual-toggle-row')!;
-    this.toggleManualBtn = document.getElementById('btn-toggle-manual') as HTMLButtonElement;
-    this.manualDrawer = document.getElementById('manual-drawer')!;
-    this.manualHostBtn = document.getElementById('btn-manual-host') as HTMLButtonElement;
-    this.manualOutInput = document.getElementById('input-manual-out') as HTMLInputElement;
-    this.manualCopyBtn = document.getElementById('btn-manual-copy') as HTMLButtonElement;
-    this.manualInInput = document.getElementById('input-manual-in') as HTMLInputElement;
-    this.manualApplyBtn = document.getElementById('btn-manual-apply') as HTMLButtonElement;
-    this.manualMsg = document.getElementById('manual-msg')!;
+    this.helpTitleBtn = document.getElementById('btn-help-title') as HTMLButtonElement;
+    this.helpHudBtn = document.getElementById('btn-help-hud') as HTMLButtonElement;
+    this.helpCloseBtn = document.getElementById('btn-help-close') as HTMLButtonElement;
+    this.helpOkBtn = document.getElementById('btn-help-ok') as HTMLButtonElement;
 
     this.disconnectReason = document.getElementById('disconnect-reason')!;
     this.reconnectBtn = document.getElementById('btn-reconnect') as HTMLButtonElement;
@@ -289,70 +277,30 @@ export class UIManager {
 
     this.leaveRoomBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
-      this.manualOutInput.value = '';
-      this.manualInInput.value = '';
-      this.setManualMsg('', false);
       this.callbacks.onLeaveRoom();
     });
 
-    this.toggleManualBtn.addEventListener('click', () => {
+    const openHelp = () => {
       this.callbacks.onUiClick();
-      this.manualOpen = !this.manualOpen;
-      this.updateManualDrawerUI();
-    });
+      this.helpOverlay.classList.remove('hidden');
+    };
+    const closeHelp = () => {
+      this.callbacks.onUiClick();
+      this.helpOverlay.classList.add('hidden');
+    };
 
-    this.manualHostBtn.addEventListener('click', async () => {
-      this.callbacks.onUiClick();
-      this.manualHostBtn.disabled = true;
-      this.setManualMsg('正在收集网络地址并生成邀请口令...', false);
-      try {
-        const offerCode = await this.callbacks.onCreateManualOffer();
-        this.manualOutInput.value = offerCode;
-        this.setManualMsg('邀请口令已生成！点击「复制」发给好友，再把好友发回的 TS2- 口令粘贴到下方。', false);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '生成邀请口令失败';
-        this.setManualMsg(msg, true);
-      } finally {
-        this.manualHostBtn.disabled = false;
+    this.helpTitleBtn.addEventListener('click', openHelp);
+    this.helpHudBtn.addEventListener('click', openHelp);
+    this.helpCloseBtn.addEventListener('click', closeHelp);
+    this.helpOkBtn.addEventListener('click', closeHelp);
+    this.helpOverlay.addEventListener('click', (e) => {
+      if (e.target === this.helpOverlay) {
+        closeHelp();
       }
     });
-
-    this.manualCopyBtn.addEventListener('click', () => {
-      this.callbacks.onUiClick();
-      const val = this.manualOutInput.value.trim();
-      if (!val) {
-        this.setManualMsg('请先生成邀请口令或粘贴好友的 TS1- 口令生成应答口令', true);
-        return;
-      }
-      this.copyTextWithFeedback(val, this.manualCopyBtn, '复制');
-    });
-
-    this.manualApplyBtn.addEventListener('click', async () => {
-      this.callbacks.onUiClick();
-      const raw = this.manualInInput.value.trim();
-      if (!raw) {
-        this.setManualMsg('请先粘贴好友发来的 TS1- 邀请口令 或 TS2- 应答口令', true);
-        return;
-      }
-      this.manualApplyBtn.disabled = true;
-      try {
-        if (raw.startsWith('TS1-')) {
-          this.setManualMsg('正在生成应答口令...', false);
-          const answerCode = await this.callbacks.onAcceptManualOffer(raw);
-          this.manualOutInput.value = answerCode;
-          this.setManualMsg('应答口令已生成！请点击「复制」发回给房主，等待房主确认即可连通。', false);
-        } else if (raw.startsWith('TS2-')) {
-          this.setManualMsg('正在验证应答口令并建立直连...', false);
-          await this.callbacks.onAcceptManualAnswer(raw);
-          this.setManualMsg('配对成功，正在等待数据通道打开...', false);
-        } else {
-          this.setManualMsg('口令格式不正确，请粘贴完整的 TS1-（邀请）或 TS2-（应答）口令', true);
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '配对失败，请确认口令完整无误';
-        this.setManualMsg(msg, true);
-      } finally {
-        this.manualApplyBtn.disabled = false;
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.helpOverlay.classList.contains('hidden')) {
+        closeHelp();
       }
     });
 
@@ -530,32 +478,6 @@ export class UIManager {
         this.startBtn.textContent = this.onlineState.peerConnected ? '等待蓝队房主开球...' : '正在连接房间...';
       }
     }
-
-    this.updateManualDrawerUI();
-  }
-
-  private setManualMsg(text: string, isErr: boolean): void {
-    if (!text) {
-      this.manualMsg.classList.add('hidden');
-      this.manualMsg.textContent = '';
-      return;
-    }
-    this.manualMsg.textContent = text;
-    this.manualMsg.classList.toggle('err', isErr);
-    this.manualMsg.classList.remove('hidden');
-  }
-
-  private updateManualDrawerUI(): void {
-    const connected = this.onlineState.peerConnected;
-    const blocked = this.onlineState.signalingState === 'blocked';
-    this.manualToggleRow.classList.toggle('hidden', connected);
-    this.manualDrawer.classList.toggle('hidden', connected || !this.manualOpen);
-    this.toggleManualBtn.classList.toggle('highlight', blocked);
-    this.toggleManualBtn.textContent = this.manualOpen
-      ? '收起口令直连 ▴'
-      : blocked
-        ? '推荐：口令直连（免服务器，直接配对） ▾'
-        : '口令直连（免服务器备用） ▾';
   }
 
   public setFormations(formations: Partial<TeamFormations>): void {

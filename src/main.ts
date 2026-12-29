@@ -96,9 +96,6 @@ function boot(): void {
       scene.setPaused(false);
       scene.returnToTitle();
     },
-    onCreateManualOffer: () => net.createManualOffer(),
-    onAcceptManualOffer: (code: string) => net.acceptManualOffer(code),
-    onAcceptManualAnswer: (code: string) => net.acceptManualAnswer(code),
   });
 
   ui.setMutedVisual(audio.isMuted());
