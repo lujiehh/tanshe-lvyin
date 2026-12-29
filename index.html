@@ -1040,46 +1040,81 @@
       transform: scale(0.97);
     }
 
-    /* Online Quick Emote Bar & Floating Toast */
-    .hud-bottom-stack {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
+    /* Online Quick Emote Floating Button & Popover */
+    #emote-bar {
+      position: fixed;
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 20;
+      pointer-events: auto;
     }
 
-    #emote-bar {
-      display: flex;
+    .emote-toggle-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      background: rgba(11, 22, 34, 0.9);
+      color: #f8fafc;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      pointer-events: auto;
-      flex-wrap: wrap;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .emote-toggle-btn:hover {
+      border-color: #7dd3fc;
+      background: rgba(30, 41, 59, 0.95);
+    }
+
+    .emote-toggle-btn:active {
+      transform: scale(0.93);
+    }
+
+    .emote-popover {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 8px);
+      min-width: 132px;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(11, 22, 34, 0.96);
+      border: 1.5px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .emote-btn {
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      background: rgba(11, 22, 34, 0.84);
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.04);
       color: #f8fafc;
       font-family: inherit;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
+      text-align: left;
+      white-space: nowrap;
       cursor: pointer;
-      backdrop-filter: blur(6px);
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-      transition: transform 0.12s ease, border-color 0.15s ease, opacity 0.15s ease;
+      transition: background 0.14s ease, border-color 0.14s ease, opacity 0.15s ease;
     }
 
     .emote-btn:hover {
-      border-color: #38bdf8;
-      transform: translateY(-1px);
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
     }
 
     .emote-btn:active {
-      transform: scale(0.94);
+      transform: scale(0.96);
     }
 
     .emote-btn:disabled {
@@ -1515,9 +1550,14 @@
         grid-template-columns: 1fr;
         gap: 8px;
       }
+      .emote-toggle-btn {
+        width: 38px;
+        height: 38px;
+        font-size: 17px;
+      }
       .emote-btn {
-        padding: 3px 8px;
-        font-size: 11px;
+        padding: 5px 9px;
+        font-size: 12px;
       }
       #emote-toast {
         top: max(54px, calc(env(safe-area-inset-top) + 48px));
@@ -1620,15 +1660,8 @@
 
     <!-- Bottom HUD -->
     <div id="hud-bottom" class="hidden">
-      <div class="hud-bottom-stack">
-        <div id="emote-bar" class="hidden">
-          <button class="emote-btn" type="button" data-emote="👏 漂亮!">👏 漂亮!</button>
-          <button class="emote-btn" type="button" data-emote="😱 差一点!">😱 差一点!</button>
-          <button class="emote-btn" type="button" data-emote="🔥 稳住">🔥 稳住</button>
-          <button class="emote-btn" type="button" data-emote="😂 失误了">😂 失误了</button>
-        </div>
-        <div id="hint-pill" class="hint-pill">按住己方球员向后拖拽蓄力，松开撞击足球！</div>
-        <div id="athlete-card" class="athlete-card blue hidden">
+      <div id="hint-pill" class="hint-pill">按住己方球员向后拖拽蓄力，松开撞击足球！</div>
+      <div id="athlete-card" class="athlete-card blue hidden">
         <div class="athlete-title-block">
           <span id="card-num" class="athlete-num-badge blue">1</span>
           <div>
@@ -1651,8 +1684,18 @@
           </div>
         </div>
       </div>
-      </div>
     </div>
+  </div>
+
+  <!-- Online Emote Floating Button & Popover -->
+  <div id="emote-bar" class="hidden">
+    <div id="emote-popover" class="emote-popover hidden">
+      <button class="emote-btn" type="button" data-emote="👏 漂亮!">👏 漂亮!</button>
+      <button class="emote-btn" type="button" data-emote="😱 差一点!">😱 差一点!</button>
+      <button class="emote-btn" type="button" data-emote="🔥 稳住">🔥 稳住</button>
+      <button class="emote-btn" type="button" data-emote="😂 失误了">😂 失误了</button>
+    </div>
+    <button id="btn-emote-toggle" class="emote-toggle-btn" type="button" aria-label="快捷表情" aria-expanded="false">💬</button>
   </div>
 
   <!-- Online Emote Toast -->
@@ -1866,6 +1909,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=11"></script>
+  <script src="dist/bundle.js?v=12"></script>
 </body>
 </html>

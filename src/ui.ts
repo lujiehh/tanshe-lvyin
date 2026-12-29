@@ -87,6 +87,8 @@ export class UIManager {
 
   // Online quick emote elements
   private emoteBar: HTMLElement;
+  private emoteToggleBtn: HTMLButtonElement;
+  private emotePopover: HTMLElement;
   private emoteToast: HTMLElement;
   private emoteButtons: HTMLButtonElement[];
   private emoteToastTimer: number | null = null;
@@ -194,6 +196,8 @@ export class UIManager {
     this.onlineStatusText = document.getElementById('online-status-text')!;
 
     this.emoteBar = document.getElementById('emote-bar')!;
+    this.emoteToggleBtn = document.getElementById('btn-emote-toggle') as HTMLButtonElement;
+    this.emotePopover = document.getElementById('emote-popover')!;
     this.emoteToast = document.getElementById('emote-toast')!;
     this.emoteButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.emote-btn[data-emote]'));
 
@@ -248,10 +252,33 @@ export class UIManager {
       this.selectMode('online');
     });
 
+    const closeEmotes = () => {
+      this.emotePopover.classList.add('hidden');
+      this.emoteToggleBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    this.emoteToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onUiClick();
+      const willOpen = this.emotePopover.classList.contains('hidden');
+      this.emotePopover.classList.toggle('hidden', !willOpen);
+      this.emoteToggleBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+
+    document.addEventListener('click', (e) => {
+      if (
+        !this.emotePopover.classList.contains('hidden') &&
+        !this.emoteBar.contains(e.target as Node)
+      ) {
+        closeEmotes();
+      }
+    });
+
     for (const btn of this.emoteButtons) {
       btn.addEventListener('click', () => {
         const text = btn.dataset.emote;
         if (!text || btn.disabled) return;
+        closeEmotes();
         this.callbacks.onSendEmote(text);
         for (const b of this.emoteButtons) b.disabled = true;
         if (this.emoteCooldownTimer !== null) clearTimeout(this.emoteCooldownTimer);
