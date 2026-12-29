@@ -187,6 +187,7 @@ export interface NetMatchSnapshot {
 export type NetMessage =
   | { type: 'hello'; role: 'host' | 'guest'; formations: TeamFormations }
   | { type: 'formation'; team: TeamId; formation: FormationId }
+  | { type: 'ready'; ready: boolean }
   | { type: 'start_match'; formations: TeamFormations; snapshot: NetMatchSnapshot }
   | { type: 'shot'; athleteId: string; vx: number; vy: number }
   | { type: 'state_sync'; snapshot: NetMatchSnapshot; events?: PhysicsEvent[] }

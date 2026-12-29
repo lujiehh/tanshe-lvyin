@@ -561,6 +561,14 @@ export class PitchScene {
       return;
     }
 
+    if (msg.type === 'ready') {
+      if (this.net?.getRole() === 'host') {
+        this.ui?.setGuestReady(Boolean(msg.ready));
+        this.audio?.playSfx('ui', { volume: 0.7, rate: msg.ready ? 1.25 : 0.9 });
+      }
+      return;
+    }
+
     if (msg.type === 'start_match') {
       if (this.net?.getRole() === 'guest') {
         this.startGuestMatchFromSnapshot(msg.formations, msg.snapshot);
@@ -619,6 +627,7 @@ export class PitchScene {
     if (msg.type === 'return_lobby') {
       this.paused = false;
       this.ui?.hideDisconnectOverlay();
+      this.ui?.setGuestReady(false);
       this.returnToTitle();
       return;
     }

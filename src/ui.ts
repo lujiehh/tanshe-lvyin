@@ -20,6 +20,7 @@ export interface UICallbacks {
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
   onLeaveRoom: () => void;
+  onGuestReadyToggle: (ready: boolean) => void;
   onSendEmote: (text: string) => void;
   onReconnect: () => void;
   onBackToLocal: () => void;
@@ -131,6 +132,7 @@ export class UIManager {
     transport: 'none',
     peerConnected: false,
   };
+  private guestReady = false;
   private isCoarsePointer = false;
   private copyResetTimer: number | null = null;
 
@@ -412,6 +414,14 @@ export class UIManager {
     this.startBtn.addEventListener('click', () => {
       if (this.startBtn.disabled) return;
       this.callbacks.onUiClick();
+      if (this.selectedMode === 'online' && this.onlineState.role === 'guest') {
+        if (!this.onlineState.peerConnected) return;
+        this.guestReady = !this.guestReady;
+        this.callbacks.onGuestReadyToggle(this.guestReady);
+        this.updateModeUI();
+        this.updateFormationUI();
+        return;
+      }
       this.callbacks.onStart(this.selectedMode, { ...this.selectedFormations });
     });
 
@@ -503,7 +513,20 @@ export class UIManager {
     this.onlineEntryError.classList.remove('hidden');
   }
 
+  public isGuestReady(): boolean {
+    return this.guestReady;
+  }
+
+  public setGuestReady(ready: boolean): void {
+    this.guestReady = ready;
+    this.updateModeUI();
+    this.updateFormationUI();
+  }
+
   public setOnlineState(online: OnlineLobbyState): void {
+    if (!online.peerConnected || online.role === 'none') {
+      this.guestReady = false;
+    }
     this.onlineState = { ...online };
     this.updateModeUI();
     this.updateFormationUI();
@@ -549,16 +572,33 @@ export class UIManager {
 
       if (this.onlineState.role === 'host') {
         this.blueFormationLabel.textContent = '蓝队阵型（你·房主）';
-        this.redFormationLabel.textContent = '红队阵型（对手）';
-        this.startBtn.classList.remove('hidden');
-        this.startBtn.disabled = !this.onlineState.peerConnected;
-        this.startBtn.textContent = this.onlineState.peerConnected ? '开始联机比赛' : '等待红队对手加入...';
+        this.redFormationLabel.textContent = this.guestReady ? '红队阵型（已准备 ✓）' : '红队阵型（对手）';
+        this.startBtn.classList.remove('hidden', 'ready-cancel');
+        this.startBtn.disabled = !this.onlineState.peerConnected || !this.guestReady;
+        if (!this.onlineState.peerConnected) {
+          this.startBtn.textContent = '等待红队对手加入...';
+        } else if (!this.guestReady) {
+          this.startBtn.textContent = '等待红队对手准备...';
+          this.onlineStatusText.textContent = '红队对手已加入，等待红队点击「准备就绪」...';
+        } else {
+          this.startBtn.textContent = '开始联机比赛';
+          this.onlineStatusText.textContent = '红队对手已准备就绪，点击下方按钮开始比赛！';
+        }
       } else {
         this.blueFormationLabel.textContent = '蓝队阵型（房主）';
-        this.redFormationLabel.textContent = '红队阵型（你·客队）';
+        this.redFormationLabel.textContent = this.guestReady ? '红队阵型（你·已准备 ✓）' : '红队阵型（你·客队）';
         this.startBtn.classList.remove('hidden');
-        this.startBtn.disabled = true;
-        this.startBtn.textContent = this.onlineState.peerConnected ? '等待蓝队房主开球...' : '正在连接房间...';
+        this.startBtn.disabled = !this.onlineState.peerConnected;
+        this.startBtn.classList.toggle('ready-cancel', this.onlineState.peerConnected && this.guestReady);
+        if (!this.onlineState.peerConnected) {
+          this.startBtn.textContent = '正在连接房间...';
+        } else if (!this.guestReady) {
+          this.startBtn.textContent = '准备就绪';
+          this.onlineStatusText.textContent = '已连接蓝队房主，选好阵型后请点击下方「准备就绪」！';
+        } else {
+          this.startBtn.textContent = '已准备（点击取消）';
+          this.onlineStatusText.textContent = '已准备就绪！等待蓝队房主开始比赛...';
+        }
       }
     }
   }
@@ -576,7 +616,7 @@ export class UIManager {
   private updateFormationUI(): void {
     const isOnline = this.selectedMode === 'online';
     const lockBlue = isOnline && this.onlineState.role === 'guest';
-    const lockRed = isOnline && this.onlineState.role === 'host';
+    const lockRed = isOnline && (this.onlineState.role === 'host' || (this.onlineState.role === 'guest' && this.guestReady));
 
     this.blueFormationCol.classList.toggle('locked', lockBlue);
     this.redFormationCol.classList.toggle('locked', lockRed);

@@ -22,6 +22,7 @@ function boot(): void {
     },
     onPeerConnected: (role) => {
       audio.playSfx('ui', { volume: 0.75, rate: 1.15 });
+      ui.setGuestReady(false);
       net.send({
         type: 'hello',
         role,
@@ -36,7 +37,7 @@ function boot(): void {
   ui = new UIManager({
     onStart: (mode: GameMode, formations: TeamFormations) => {
       if (mode === 'online') {
-        if (net.getRole() !== 'host' || !net.isConnected()) return;
+        if (net.getRole() !== 'host' || !net.isConnected() || !ui.isGuestReady()) return;
       }
       scene.startNewMatch(mode, formations);
     },
@@ -51,6 +52,7 @@ function boot(): void {
       }
     },
     onReturnToTitle: () => {
+      ui.setGuestReady(false);
       if (scene.matchState?.mode === 'online' && net.isConnected()) {
         net.send({ type: 'return_lobby' });
       }
@@ -80,9 +82,15 @@ function boot(): void {
       net.joinRoom(roomCode);
     },
     onLeaveRoom: () => {
+      ui.setGuestReady(false);
       net.leaveRoom();
       if (scene.matchState?.screen !== 'title') {
         scene.returnToTitle();
+      }
+    },
+    onGuestReadyToggle: (ready: boolean) => {
+      if (net.isConnected() && net.getRole() === 'guest') {
+        net.send({ type: 'ready', ready });
       }
     },
     onSendEmote: (text: string) => {
