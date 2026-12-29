@@ -85,12 +85,6 @@ function boot(): void {
         scene.returnToTitle();
       }
     },
-    onQuickMatch: () => {
-      net.startQuickMatch();
-    },
-    onCancelQuickMatch: () => {
-      net.cancelQuickMatch();
-    },
     onSendEmote: (text: string) => {
       scene.sendEmote(text);
     },

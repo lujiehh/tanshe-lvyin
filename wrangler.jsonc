@@ -1,29 +1,9 @@
 {
   "name": "tanshe-lvyin",
-  "main": "worker/index.ts",
   "compatibility_date": "2026-12-29",
   "assets": {
-    "directory": ".",
-    "binding": "ASSETS"
+    "directory": "."
   },
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "GAME_ROOM",
-        "class_name": "GameRoom"
-      },
-      {
-        "name": "MATCHMAKER",
-        "class_name": "Matchmaker"
-      }
-    ]
-  },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["GameRoom", "Matchmaker"]
-    }
-  ],
   "observability": {
     "enabled": true,
     "traces": {

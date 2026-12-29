@@ -20,8 +20,6 @@ export interface UICallbacks {
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
   onLeaveRoom: () => void;
-  onQuickMatch: () => void;
-  onCancelQuickMatch: () => void;
   onSendEmote: (text: string) => void;
   onReconnect: () => void;
   onBackToLocal: () => void;
@@ -75,11 +73,7 @@ export class UIManager {
   // Online lobby elements
   private onlinePanel: HTMLElement;
   private onlineEntryView: HTMLElement;
-  private onlineMatchingView: HTMLElement;
   private onlineRoomView: HTMLElement;
-  private quickMatchBtn: HTMLButtonElement;
-  private cancelMatchBtn: HTMLButtonElement;
-  private matchingStatusText: HTMLElement;
   private createRoomBtn: HTMLButtonElement;
   private joinRoomBtn: HTMLButtonElement;
   private roomCodeInput: HTMLInputElement;
@@ -187,11 +181,7 @@ export class UIManager {
 
     this.onlinePanel = document.getElementById('online-panel')!;
     this.onlineEntryView = document.getElementById('online-entry-view')!;
-    this.onlineMatchingView = document.getElementById('online-matching-view')!;
     this.onlineRoomView = document.getElementById('online-room-view')!;
-    this.quickMatchBtn = document.getElementById('btn-quick-match') as HTMLButtonElement;
-    this.cancelMatchBtn = document.getElementById('btn-cancel-match') as HTMLButtonElement;
-    this.matchingStatusText = document.getElementById('matching-status-text')!;
     this.createRoomBtn = document.getElementById('btn-create-room') as HTMLButtonElement;
     this.joinRoomBtn = document.getElementById('btn-join-room') as HTMLButtonElement;
     this.roomCodeInput = document.getElementById('input-room-code') as HTMLInputElement;
@@ -256,16 +246,6 @@ export class UIManager {
     this.modeOnlineBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.selectMode('online');
-    });
-
-    this.quickMatchBtn.addEventListener('click', () => {
-      this.callbacks.onUiClick();
-      this.callbacks.onQuickMatch();
-    });
-
-    this.cancelMatchBtn.addEventListener('click', () => {
-      this.callbacks.onUiClick();
-      this.callbacks.onCancelQuickMatch();
     });
 
     for (const btn of this.emoteButtons) {
@@ -519,19 +499,9 @@ export class UIManager {
       return;
     }
 
-    const isMatching = this.onlineState.status === 'matching';
-    const inRoom = !isMatching && (this.onlineState.role === 'host' || this.onlineState.role === 'guest');
-    this.onlineEntryView.classList.toggle('hidden', inRoom || isMatching);
-    this.onlineMatchingView.classList.toggle('hidden', !isMatching);
+    const inRoom = this.onlineState.role === 'host' || this.onlineState.role === 'guest';
+    this.onlineEntryView.classList.toggle('hidden', inRoom);
     this.onlineRoomView.classList.toggle('hidden', !inRoom);
-
-    if (isMatching) {
-      this.matchingStatusText.textContent = this.onlineState.statusMessage || '正在寻找在线对手...';
-      this.blueFormationLabel.textContent = '蓝队阵型（匹配后分配）';
-      this.redFormationLabel.textContent = '红队阵型（匹配后分配）';
-      this.startBtn.classList.add('hidden');
-      return;
-    }
 
     if (!inRoom) {
       this.blueFormationLabel.textContent = '蓝队阵型（房主）';

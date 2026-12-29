@@ -1040,52 +1040,6 @@
       transform: scale(0.97);
     }
 
-    .quick-match-btn {
-      width: 100%;
-      min-height: 44px;
-      padding: 8px 16px;
-      border-radius: 12px;
-      border: 1.5px solid #4ade80;
-      background: linear-gradient(135deg, rgba(22, 163, 74, 0.78), rgba(16, 185, 129, 0.55));
-      color: #ffffff;
-      font-family: inherit;
-      font-size: 15px;
-      font-weight: 800;
-      letter-spacing: 0.6px;
-      cursor: pointer;
-      box-shadow: 0 4px 16px rgba(34, 197, 94, 0.32);
-      transition: transform 0.12s ease, filter 0.15s ease;
-    }
-
-    .quick-match-btn:hover {
-      filter: brightness(1.1);
-    }
-
-    .quick-match-btn:active {
-      transform: scale(0.97);
-    }
-
-    #online-matching-view {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 8px 10px;
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(250, 204, 21, 0.35);
-    }
-
-    .matching-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      font-weight: 700;
-      color: #fef08a;
-      line-height: 1.35;
-    }
-
     /* Online Quick Emote Bar & Floating Toast */
     .hud-bottom-stack {
       display: flex;
@@ -1561,11 +1515,6 @@
         grid-template-columns: 1fr;
         gap: 8px;
       }
-      .quick-match-btn {
-        min-height: 40px;
-        font-size: 14px;
-        padding: 6px 12px;
-      }
       .emote-btn {
         padding: 3px 8px;
         font-size: 11px;
@@ -1738,7 +1687,6 @@
       <!-- Online Multiplayer Room Panel -->
       <div id="online-panel" class="online-panel hidden">
         <div id="online-entry-view">
-          <button id="btn-quick-match" class="quick-match-btn" type="button">⚡ 快速匹配（自动找在线对手）</button>
           <div class="online-entry-grid">
             <button id="btn-create-room" class="create-room-btn" type="button">创建房间</button>
             <div class="join-room-row">
@@ -1747,15 +1695,7 @@
             </div>
           </div>
           <div id="online-entry-error" class="online-error hidden"></div>
-          <div class="online-tip">支持快速匹配或好友房间码联机，手机竖屏自动切换己方在下方</div>
-        </div>
-
-        <div id="online-matching-view" class="hidden">
-          <div class="matching-left">
-            <span class="status-dot waiting"></span>
-            <span id="matching-status-text">正在寻找在线对手...</span>
-          </div>
-          <button id="btn-cancel-match" class="mini-btn danger" type="button">取消匹配</button>
+          <div class="online-tip">房主执蓝队创建房间，好友输入房间码或打开链接执红队直连对战</div>
         </div>
 
         <div id="online-room-view" class="hidden">
@@ -1926,6 +1866,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=10"></script>
+  <script src="dist/bundle.js?v=11"></script>
 </body>
 </html>
