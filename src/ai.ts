@@ -1,5 +1,5 @@
 import { PITCH } from './config';
-import { stepPhysics } from './physics';
+import { areBodiesSettled, stepPhysics } from './physics';
 import { AIDifficulty, AthleteBody, MatchState, TeamId } from './types';
 
 export interface AIShotDecision {
@@ -13,7 +13,7 @@ interface CandidateShot {
   vx: number;
   vy: number;
   heuristic: number;
-  kind: 'attack' | 'bank' | 'clear' | 'block';
+  kind: 'attack' | 'bank' | 'clear' | 'block' | 'disrupt';
 }
 
 function pathBlockedPenalty(
@@ -68,26 +68,30 @@ function pathBlockedPenalty(
   return penalty;
 }
 
-function applyAngleJitter(vx: number, vy: number, maxHalfRad: number): { vx: number; vy: number } {
-  if (maxHalfRad <= 0) return { vx, vy };
-  const jitter = (Math.random() - 0.5) * 2 * maxHalfRad;
-  const cos = Math.cos(jitter);
-  const sin = Math.sin(jitter);
+function rotateVec(vx: number, vy: number, angleRad: number): { vx: number; vy: number } {
+  if (angleRad === 0) return { vx, vy };
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
   return {
     vx: vx * cos - vy * sin,
     vy: vx * sin + vy * cos,
   };
 }
 
+function applyAngleJitter(vx: number, vy: number, maxHalfRad: number): { vx: number; vy: number } {
+  if (maxHalfRad <= 0) return { vx, vy };
+  return rotateVec(vx, vy, (Math.random() - 0.5) * 2 * maxHalfRad);
+}
+
 /**
- * Easy AI: Original straight ghost-ball pool heuristic with noticeable human-like jitter.
+ * Easy AI: Basic straight ghost-ball pool heuristic with noticeable human-like error.
  */
 function computeEasyShot(state: MatchState, team: TeamId): AIShotDecision | null {
   const candidates = state.athletes.filter((a) => a.team === team);
   if (candidates.length === 0) return null;
 
   const targetGoalX = team === 'red' ? PITCH.left - 18 : PITCH.right + 18;
-  const targetGoalY = PITCH.centerY + (Math.random() - 0.5) * 90;
+  const targetGoalY = PITCH.centerY + (Math.random() - 0.5) * 96;
 
   const ball = state.ball;
   const gdx = targetGoalX - ball.x;
@@ -118,9 +122,9 @@ function computeEasyShot(state: MatchState, team: TeamId): AIShotDecision | null
 
     if (score > bestScore) {
       bestScore = score;
-      const powerFactor = Math.min(0.95, Math.max(0.52, dist / 480 + 0.32));
+      const powerFactor = Math.min(0.92, Math.max(0.52, dist / 480 + 0.32));
       const speed = a.profile.maxSpeed * powerFactor;
-      const jittered = applyAngleJitter(dirX * speed, dirY * speed, 0.065);
+      const jittered = applyAngleJitter(dirX * speed, dirY * speed, 0.075);
       bestChoice = { athlete: a, vx: jittered.vx, vy: jittered.vy };
     }
   }
@@ -138,7 +142,7 @@ function computeEasyShot(state: MatchState, team: TeamId): AIShotDecision | null
     const dx = ball.x - closest.x;
     const dy = ball.y - closest.y;
     const d = Math.hypot(dx, dy) || 1;
-    const speed = closest.profile.maxSpeed * 0.82;
+    const speed = closest.profile.maxSpeed * 0.8;
     return { athlete: closest, vx: (dx / d) * speed, vy: (dy / d) * speed };
   }
 
@@ -146,29 +150,32 @@ function computeEasyShot(state: MatchState, team: TeamId): AIShotDecision | null
 }
 
 /**
- * Generates tactical candidate shots for Normal (Attack + Defense/Clearance/Blocking)
- * and Hard (+ Bank Shots off top/bottom cushions).
+ * Generates rich tactical candidate shots:
+ * - Normal: 5-point corner direct attacks + defensive clearances + goal-line blocking
+ * - Hard:   Full-power sniper shots + cushion bank shots (ball-first & athlete-first) + angle sweeps
  */
 function buildTacticalCandidates(
   state: MatchState,
   team: TeamId,
-  includeBankShots: boolean
+  isHard: boolean
 ): CandidateShot[] {
   const athletes = state.athletes.filter((a) => a.team === team);
   const ball = state.ball;
-  const attackDir = team === 'red' ? -1 : 1; // Red attacks left (-x), Blue attacks right (+x)
+  const attackDir = team === 'red' ? -1 : 1;
   const targetGoalX = team === 'red' ? PITCH.left - 18 : PITCH.right + 18;
   const ownGoalX = team === 'red' ? PITCH.right : PITCH.left;
 
-  // Measure defensive danger (0 = safe, 1 = ball right in front of own goal)
   const distBallToOwnGoal = Math.hypot(ball.x - ownGoalX, ball.y - PITCH.centerY);
-  const inDangerZone = distBallToOwnGoal < 330;
-  const highDanger = distBallToOwnGoal < 210;
+  const inDangerZone = distBallToOwnGoal < 360;
+  const highDanger = distBallToOwnGoal < 230;
 
   const out: CandidateShot[] = [];
 
-  // 1. Direct Attack Shots (aim at 3 points across opponent goal mouth)
-  const aimYs = [PITCH.centerY, PITCH.centerY - 54, PITCH.centerY + 54];
+  // 1. Direct Attack Shots across 5 target points inside the goal mouth (including tight top/bottom corners!)
+  const aimYs = isHard
+    ? [PITCH.centerY - 76, PITCH.centerY - 38, PITCH.centerY, PITCH.centerY + 38, PITCH.centerY + 76]
+    : [PITCH.centerY - 58, PITCH.centerY, PITCH.centerY + 58];
+
   for (const a of athletes) {
     for (const aimY of aimYs) {
       const gdx = targetGoalX - ball.x;
@@ -177,7 +184,7 @@ function buildTacticalCandidates(
       const gnx = gdx / gDist;
       const gny = gdy / gDist;
 
-      const contactDist = a.radius + ball.radius - 1.5;
+      const contactDist = a.radius + ball.radius - 1.2;
       const ghostX = ball.x - gnx * contactDist;
       const ghostY = ball.y - gny * contactDist;
 
@@ -188,14 +195,15 @@ function buildTacticalCandidates(
       const dirY = dy / dist;
 
       const alignment = dirX * gnx + dirY * gny;
-      if (alignment < 0.15) continue; // Avoid hitting ball backward / own-goal risk
+      if (alignment < 0.05) continue;
 
       const blocked = pathBlockedPenalty(state, a, ghostX, ghostY, true);
       const distScore = 1 - Math.min(1, dist / 950);
       const strikeScore = (a.profile.maxSpeed * a.profile.ballStrikeBonus) / 1300;
-      const score = alignment * 2.5 + distScore * 1.05 + strikeScore * 0.55 - blocked;
+      const score = alignment * 2.6 + distScore * 1.05 + strikeScore * 0.6 - blocked;
 
-      const powerFactor = Math.min(1, Math.max(0.62, dist / 420 + 0.42));
+      // Full-power sniper shot (Hard tries 100% power; Normal uses adaptive strong power)
+      const powerFactor = isHard ? 1.0 : Math.min(1, Math.max(0.72, dist / 360 + 0.52));
       const speed = a.profile.maxSpeed * powerFactor;
       out.push({
         athlete: a,
@@ -204,15 +212,27 @@ function buildTacticalCandidates(
         heuristic: score,
         kind: 'attack',
       });
+
+      // In Hard mode, also add a controlled medium-power finesse shot for close-range precision
+      if (isHard && dist < 240 && alignment > 0.55) {
+        const medSpeed = a.profile.maxSpeed * 0.72;
+        out.push({
+          athlete: a,
+          vx: dirX * medSpeed,
+          vy: dirY * medSpeed,
+          heuristic: score - 0.15,
+          kind: 'attack',
+        });
+      }
     }
   }
 
-  // 2. Defensive Clearance Shots (when ball is in own defensive third, clear it away from own goal!)
+  // 2. Defensive Clearance Shots (when ball is in own defensive third, clear it safely upfield/to flanks!)
   if (inDangerZone) {
     const clearTargets = [
-      { x: PITCH.centerX + attackDir * 240, y: PITCH.top + 85 },
-      { x: PITCH.centerX + attackDir * 240, y: PITCH.bottom - 85 },
-      { x: PITCH.centerX + attackDir * 300, y: PITCH.centerY },
+      { x: PITCH.centerX + attackDir * 280, y: PITCH.top + 75 },
+      { x: PITCH.centerX + attackDir * 280, y: PITCH.bottom - 75 },
+      { x: PITCH.centerX + attackDir * 360, y: PITCH.centerY },
     ];
     for (const a of athletes) {
       for (const ct of clearTargets) {
@@ -222,11 +242,10 @@ function buildTacticalCandidates(
         const cnx = cdx / cDist;
         const cny = cdy / cDist;
 
-        const contactDist = a.radius + ball.radius - 1.5;
+        const contactDist = a.radius + ball.radius - 1.2;
         const ghostX = ball.x - cnx * contactDist;
         const ghostY = ball.y - cny * contactDist;
-        // Skip if ghost point is inside/behind own goal wall out of reach
-        if (ghostX < PITCH.left - 35 || ghostX > PITCH.right + 35) continue;
+        if (ghostX < PITCH.left - 45 || ghostX > PITCH.right + 45) continue;
 
         const dx = ghostX - a.x;
         const dy = ghostY - a.y;
@@ -234,19 +253,18 @@ function buildTacticalCandidates(
         const dirX = dx / dist;
         const dirY = dy / dist;
         const alignment = dirX * cnx + dirY * cny;
-        if (alignment < 0.25) continue;
+        if (alignment < 0.2) continue;
 
-        // Extra check: ensure shot direction does NOT push ball closer to own goal
         const towardOwnGoal = (ownGoalX - ball.x) * dirX;
-        if (towardOwnGoal > 20) continue;
+        if (towardOwnGoal > 18) continue;
 
         const blocked = pathBlockedPenalty(state, a, ghostX, ghostY, true);
         const distScore = 1 - Math.min(1, dist / 800);
-        const dangerBonus = highDanger ? 1.75 : 0.85;
-        const massBonus = (a.profile.mass / 2.85) * 0.4;
-        const score = alignment * 2.1 + distScore * 1.15 + massBonus + dangerBonus - blocked;
+        const dangerBonus = highDanger ? 1.9 : 0.95;
+        const massBonus = (a.profile.mass / 2.85) * 0.45;
+        const score = alignment * 2.2 + distScore * 1.15 + massBonus + dangerBonus - blocked;
 
-        const speed = a.profile.maxSpeed * Math.min(1, Math.max(0.75, dist / 360 + 0.55));
+        const speed = a.profile.maxSpeed * Math.min(1, Math.max(0.82, dist / 320 + 0.6));
         out.push({
           athlete: a,
           vx: dirX * speed,
@@ -257,38 +275,34 @@ function buildTacticalCandidates(
       }
     }
 
-    // 3. Goal-Line Blocking / Screening (park heavy defender/tank between ball and own goal!)
+    // 3. Goal-Line Blocking / Screening (park Tank/Defender directly on the ball->ownGoal threat line!)
     const bxToOwn = ownGoalX - ball.x;
     const byToOwn = PITCH.centerY - ball.y;
     const bDist = Math.hypot(bxToOwn, byToOwn) || 1;
-    // Place blocker ~55% of the way from ball to own goal, clamped safely in front of goal line
-    const screenFrac = Math.min(0.62, Math.max(0.35, 1 - 75 / bDist));
+    const screenFrac = Math.min(0.66, Math.max(0.35, 1 - 70 / bDist));
     const blockX = Math.max(
-      PITCH.left + 44,
-      Math.min(PITCH.right - 44, ball.x + bxToOwn * screenFrac)
+      PITCH.left + 42,
+      Math.min(PITCH.right - 42, ball.x + bxToOwn * screenFrac)
     );
     const blockY = Math.max(
-      PITCH.goalTop + 26,
-      Math.min(PITCH.goalBottom - 26, ball.y + byToOwn * screenFrac)
+      PITCH.goalTop + 24,
+      Math.min(PITCH.goalBottom - 24, ball.y + byToOwn * screenFrac)
     );
 
     for (const a of athletes) {
-      // Only consider moving a defender/tank/midfielder who isn't already sitting right there
       const dx = blockX - a.x;
       const dy = blockY - a.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 28) continue;
+      if (dist < 26) continue;
       const dirX = dx / dist;
       const dirY = dy / dist;
 
-      // Avoid accidentally hitting the ball into our own goal while rushing to block
       const blocked = pathBlockedPenalty(state, a, blockX, blockY, false);
       if (blocked > 0.8) continue;
 
-      // Estimate velocity needed to slide and stop near (blockX, blockY): v ≈ dist * drag
-      const neededSpeed = Math.min(a.profile.maxSpeed * 0.92, Math.max(140, dist * a.drag * 1.05));
-      const massPref = a.profile.mass / 2.85; // Strongly prefer Tank / Defender for blocking
-      const score = (highDanger ? 2.1 : 1.1) + massPref * 0.9 + (1 - Math.min(1, dist / 650)) * 0.7 - blocked;
+      const neededSpeed = Math.min(a.profile.maxSpeed * 0.95, Math.max(150, dist * a.drag * 1.06));
+      const massPref = a.profile.mass / 2.85;
+      const score = (highDanger ? 2.25 : 1.15) + massPref * 0.95 + (1 - Math.min(1, dist / 650)) * 0.7 - blocked;
       out.push({
         athlete: a,
         vx: dirX * neededSpeed,
@@ -299,13 +313,15 @@ function buildTacticalCandidates(
     }
   }
 
-  // 4. Hard Mode Only: Cushion Bank Shots (mirror opponent goal across Top & Bottom touchlines!)
-  if (includeBankShots) {
+  // 4. Hard Mode Only: Cushion Bank Shots (Ball-first & Athlete-first off Top/Bottom walls!)
+  if (isHard) {
     const mirrorTopGoalY = 2 * (PITCH.top + ball.radius) - PITCH.centerY;
     const mirrorBotGoalY = 2 * (PITCH.bottom - ball.radius) - PITCH.centerY;
     const bankTargets = [
       { x: targetGoalX, y: mirrorTopGoalY },
       { x: targetGoalX, y: mirrorBotGoalY },
+      { x: targetGoalX, y: mirrorTopGoalY + 35 },
+      { x: targetGoalX, y: mirrorBotGoalY - 35 },
     ];
 
     for (const a of athletes) {
@@ -316,7 +332,7 @@ function buildTacticalCandidates(
         const bnx = bdx / bDist;
         const bny = bdy / bDist;
 
-        const contactDist = a.radius + ball.radius - 1.5;
+        const contactDist = a.radius + ball.radius - 1.2;
         const ghostX = ball.x - bnx * contactDist;
         const ghostY = ball.y - bny * contactDist;
         if (
@@ -334,12 +350,12 @@ function buildTacticalCandidates(
         const dirX = dx / dist;
         const dirY = dy / dist;
         const alignment = dirX * bnx + dirY * bny;
-        if (alignment < 0.35) continue;
+        if (alignment < 0.25) continue;
 
         const blocked = pathBlockedPenalty(state, a, ghostX, ghostY, true);
         const distScore = 1 - Math.min(1, dist / 900);
-        const score = alignment * 2.35 + distScore * 0.95 + (a.profile.maxSpeed / 1200) * 0.5 - blocked;
-        const speed = a.profile.maxSpeed * Math.min(1, Math.max(0.78, dist / 350 + 0.52));
+        const score = alignment * 2.45 + distScore * 0.95 + (a.profile.maxSpeed / 1200) * 0.55 - blocked;
+        const speed = a.profile.maxSpeed; // Full power for cushion bank shots!
 
         out.push({
           athlete: a,
@@ -359,30 +375,44 @@ function buildTacticalCandidates(
         const dx = ball.x - a.x;
         const dy = mBallY - a.y;
         const dist = Math.hypot(dx, dy) || 1;
-        if (dist > 880) continue;
+        if (dist > 920) continue;
         const dirX = dx / dist;
         const dirY = dy / dist;
-        // Prefer shots where athlete approaches ball from behind toward opponent goal
         const approachX = (targetGoalX - ball.x) * (ball.x - a.x);
-        if (approachX < 0) continue;
-        const speed = a.profile.maxSpeed * Math.min(1, Math.max(0.82, dist / 360 + 0.5));
+        if (approachX < -60) continue;
+        const speed = a.profile.maxSpeed;
         out.push({
           athlete: a,
           vx: dirX * speed,
           vy: dirY * speed,
-          heuristic: 1.5 + (a.profile.restitution > 1 ? 0.55 : 0) + (1 - Math.min(1, dist / 900)) * 0.7,
+          heuristic: 1.65 + (a.profile.restitution > 1 ? 0.6 : 0) + (1 - Math.min(1, dist / 920)) * 0.75,
           kind: 'bank',
         });
       }
+    }
+
+    // 6. Hard Mode Only: Direct full-power strike toward ball center (great for rebounds & scrambling)
+    for (const a of athletes) {
+      const dx = ball.x - a.x;
+      const dy = ball.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist > 520) continue;
+      const towardTarget = (targetGoalX - ball.x) * dx > 0;
+      if (!towardTarget) continue;
+      const speed = a.profile.maxSpeed;
+      out.push({
+        athlete: a,
+        vx: (dx / dist) * speed,
+        vy: (dy / dist) * speed,
+        heuristic: 1.85 + (1 - dist / 520) * 0.8,
+        kind: 'attack',
+      });
     }
   }
 
   return out;
 }
 
-/**
- * Lightweight clone of MatchState for fast headless physics rollout evaluation in Hard mode.
- */
 function cloneForRollout(state: MatchState): MatchState {
   return {
     screen: 'playing',
@@ -406,10 +436,46 @@ function cloneForRollout(state: MatchState): MatchState {
 }
 
 /**
- * Simulates a candidate shot forward for ~1.15s using the real physics engine
+ * Estimates how dangerous the opponent's next turn is from a resulting board state
+ * (used by Hard AI to avoid handing the opponent an easy open-goal tap-in).
+ */
+function estimateOpponentThreat(sim: MatchState, myTeam: TeamId): number {
+  const oppTeam: TeamId = myTeam === 'red' ? 'blue' : 'red';
+  const ownGoalX = myTeam === 'red' ? PITCH.right : PITCH.left;
+  const ball = sim.ball;
+  const gdx = ownGoalX - ball.x;
+  const gdy = PITCH.centerY - ball.y;
+  const gDist = Math.hypot(gdx, gdy) || 1;
+  const gnx = gdx / gDist;
+  const gny = gdy / gDist;
+
+  let maxThreat = 0;
+  for (const opp of sim.athletes) {
+    if (opp.team !== oppTeam) continue;
+    const dx = ball.x - opp.x;
+    const dy = ball.y - opp.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist > 520) continue;
+    const align = (dx / dist) * gnx + (dy / dist) * gny;
+    if (align < 0.35) continue;
+    const blocked = pathBlockedPenalty(sim, opp, ball.x, ball.y, true);
+    const threat = align * (1 - dist / 550) * (1 - Math.min(0.85, gDist / 1100)) * 320 - blocked * 95;
+    if (threat > maxThreat) maxThreat = threat;
+  }
+  return maxThreat;
+}
+
+/**
+ * Simulates a candidate shot forward using the real physics engine (with early exit on goal/settle)
  * and scores the resulting board state.
  */
-function evaluateShotByRollout(state: MatchState, team: TeamId, cand: CandidateShot): number {
+function evaluateShotByRollout(
+  state: MatchState,
+  team: TeamId,
+  cand: CandidateShot,
+  maxSteps: number,
+  checkOppThreat: boolean
+): number {
   const sim = cloneForRollout(state);
   const shooter = sim.athletes.find((a) => a.id === cand.athlete.id);
   if (!shooter) return -9999;
@@ -426,16 +492,21 @@ function evaluateShotByRollout(state: MatchState, team: TeamId, cand: CandidateS
 
   let scoredForUs = false;
   let scoredAgainstUs = false;
+  let scoreStep = maxSteps;
   let minBallDistToTarget = initDistToTarget;
   let touchedBall = false;
 
   const dt = 1 / 30;
-  for (let step = 0; step < 36; step++) {
+  for (let step = 0; step < maxSteps; step++) {
     const events = stepPhysics(sim, dt);
     for (const ev of events) {
       if (ev.type === 'goal') {
-        if (ev.team === team) scoredForUs = true;
-        else if (ev.team === oppTeam) scoredAgainstUs = true;
+        if (ev.team === team) {
+          scoredForUs = true;
+          scoreStep = step;
+        } else if (ev.team === oppTeam) {
+          scoredAgainstUs = true;
+        }
       } else if (ev.type === 'kick' || ev.type === 'heavy_hit') {
         touchedBall = true;
       }
@@ -444,29 +515,38 @@ function evaluateShotByRollout(state: MatchState, team: TeamId, cand: CandidateS
 
     const dTarget = Math.hypot(sim.ball.x - targetGoalX, sim.ball.y - PITCH.centerY);
     if (dTarget < minBallDistToTarget) minBallDistToTarget = dTarget;
+
+    if (step > 8 && areBodiesSettled(sim)) break;
   }
 
-  if (scoredForUs) return 2000;
-  if (scoredAgainstUs) return -3000;
+  // Huge reward for scoring a real goal (prefer faster, cleaner goals!)
+  if (scoredForUs) return 3000 - scoreStep * 8;
+  if (scoredAgainstUs) return -5000;
 
   const finalDistToTarget = Math.hypot(sim.ball.x - targetGoalX, sim.ball.y - PITCH.centerY);
   const finalDistToOwn = Math.hypot(sim.ball.x - ownGoalX, sim.ball.y - PITCH.centerY);
 
-  // Reward advancing ball toward opponent goal & moving it out of own danger zone
-  let score = (initDistToTarget - finalDistToTarget) * 1.15;
-  score += (initDistToTarget - minBallDistToTarget) * 0.45;
-  if (initDistToOwn < 300) {
-    score += (finalDistToOwn - initDistToOwn) * 1.35;
-  }
-  if (finalDistToOwn < 180) {
-    score -= (180 - finalDistToOwn) * 1.8;
+  let score = (initDistToTarget - finalDistToTarget) * 1.25;
+  score += (initDistToTarget - minBallDistToTarget) * 0.4;
+
+  // Bonus for putting ball right in front of opponent goal mouth
+  if (finalDistToTarget < 240 && Math.abs(sim.ball.y - PITCH.centerY) < 130) {
+    score += (240 - finalDistToTarget) * 0.9;
   }
 
-  // Reward defensive screening: count our athletes standing between final ball and own goal
+  // Strong defensive rewards for clearing danger away from own goal
+  if (initDistToOwn < 340) {
+    score += (finalDistToOwn - initDistToOwn) * 1.5;
+  }
+  if (finalDistToOwn < 200) {
+    score -= (200 - finalDistToOwn) * 2.1;
+  }
+
+  // Reward defensive screening: our athletes standing between final ball and own goal
   const bx = ownGoalX - sim.ball.x;
   const by = PITCH.centerY - sim.ball.y;
   const bDist = Math.hypot(bx, by) || 1;
-  if (bDist < 420) {
+  if (bDist < 440) {
     const bnx = bx / bDist;
     const bny = by / bDist;
     for (const a of sim.athletes) {
@@ -477,14 +557,18 @@ function evaluateShotByRollout(state: MatchState, team: TeamId, cand: CandidateS
       if (proj > 10 && proj < bDist) {
         const perp = Math.abs(ax * -bny + ay * bnx);
         if (perp < a.radius + 26) {
-          score += 55 + a.profile.mass * 18;
+          score += 65 + a.profile.mass * 20;
         }
       }
     }
   }
 
+  if (checkOppThreat) {
+    score -= estimateOpponentThreat(sim, team) * 0.95;
+  }
+
   if (!touchedBall && cand.kind !== 'block') {
-    score -= 120;
+    score -= 140;
   }
 
   return score;
@@ -493,8 +577,8 @@ function evaluateShotByRollout(state: MatchState, team: TeamId, cand: CandidateS
 /**
  * Computes a shot for the AI team according to selected difficulty:
  * - easy:   Basic straight ghost-ball attack with human-like error
- * - normal: Accurate attack + defensive clearances + goal-line blocking
- * - hard:   Normal + cushion bank shots + real physics rollout selection
+ * - normal: Corner attacks + defensive clearances/blocking + 1.6s physics verification
+ * - hard:   Sniper corners + cushion bank shots + angle-sweep + 2.4s physics rollout + opponent threat awareness
  */
 export function computeAIShot(
   state: MatchState,
@@ -505,53 +589,81 @@ export function computeAIShot(
     return computeEasyShot(state, team);
   }
 
-  const includeBank = difficulty === 'hard';
-  const candidates = buildTacticalCandidates(state, team, includeBank);
+  const isHard = difficulty === 'hard';
+  const candidates = buildTacticalCandidates(state, team, isHard);
 
   if (candidates.length === 0) {
     return computeEasyShot(state, team);
   }
 
-  // Sort by heuristic descending
   candidates.sort((a, b) => b.heuristic - a.heuristic);
 
   if (difficulty === 'normal') {
-    // Pick best heuristic candidate, but run a quick 1-shot safety rollout on top 4 to prevent own-goals!
-    const topN = candidates.slice(0, 4);
-    let chosen = topN[0];
-    for (const c of topN) {
-      const simScore = evaluateShotByRollout(state, team, c);
-      if (simScore > -1500) {
-        chosen = c;
-        break;
+    // Evaluate top 8 diverse candidates with 1.6s physics rollout (48 steps) so Normal plays genuinely smart offense & defense!
+    const shortlisted: CandidateShot[] = [];
+    const seen = new Set<string>();
+    for (const c of candidates) {
+      const key = `${c.athlete.id}:${c.kind}`;
+      if (seen.has(key) && shortlisted.length >= 4) continue;
+      seen.add(key);
+      shortlisted.push(c);
+      if (shortlisted.length >= 8) break;
+    }
+
+    let bestCand = shortlisted[0];
+    let bestVal = -Infinity;
+    for (const c of shortlisted) {
+      const val = evaluateShotByRollout(state, team, c, 48, false) + c.heuristic * 10;
+      if (val > bestVal) {
+        bestVal = val;
+        bestCand = c;
       }
     }
-    const jittered = applyAngleJitter(chosen.vx, chosen.vy, 0.032);
-    return { athlete: chosen.athlete, vx: jittered.vx, vy: jittered.vy };
+
+    const jittered = applyAngleJitter(bestCand.vx, bestCand.vy, 0.026);
+    return { athlete: bestCand.athlete, vx: jittered.vx, vy: jittered.vy };
   }
 
-  // Hard mode: evaluate top 10 diverse candidates (attack + bank + clear + block) via real physics rollout!
+  // Hard mode: shortlist top 18 diverse candidates (attack, bank, clear, block) + angle sweeps around top 4!
   const shortlisted: CandidateShot[] = [];
-  const seenKey = new Set<string>();
+  const seen = new Set<string>();
   for (const c of candidates) {
     const key = `${c.athlete.id}:${c.kind}`;
-    if (seenKey.has(key) && shortlisted.length >= 6) continue;
-    seenKey.add(key);
+    if (seen.has(key) && shortlisted.length >= 10) continue;
+    seen.add(key);
     shortlisted.push(c);
-    if (shortlisted.length >= 12) break;
+    if (shortlisted.length >= 18) break;
+  }
+
+  // Fine angle sweep (±0.055 rad ≈ ±3.2 deg) on top 4 attack/bank candidates to thread needles past defenders!
+  const sweepBase = shortlisted.filter((c) => c.kind === 'attack' || c.kind === 'bank').slice(0, 4);
+  for (const base of sweepBase) {
+    for (const delta of [-0.055, 0.055]) {
+      const rot = rotateVec(base.vx, base.vy, delta);
+      shortlisted.push({
+        athlete: base.athlete,
+        vx: rot.vx,
+        vy: rot.vy,
+        heuristic: base.heuristic - 0.1,
+        kind: base.kind,
+      });
+    }
   }
 
   let bestCand = shortlisted[0];
   let bestRollout = -Infinity;
   for (const c of shortlisted) {
-    const val = evaluateShotByRollout(state, team, c) + c.heuristic * 8;
+    // Full 2.4s physics rollout (72 steps @ 30Hz, early-exits on goal/settle) + opponent next-turn threat check!
+    const val = evaluateShotByRollout(state, team, c, 72, true) + c.heuristic * 6;
     if (val > bestRollout) {
       bestRollout = val;
       bestCand = c;
+      // Early-out if we found a fast guaranteed goal!
+      if (val > 2900) break;
     }
   }
 
-  // Very tight precision (±0.012 rad ≈ ±0.7 deg)
-  const jittered = applyAngleJitter(bestCand.vx, bestCand.vy, 0.012);
+  // Razor-sharp precision (±0.004 rad ≈ ±0.23 deg)
+  const jittered = applyAngleJitter(bestCand.vx, bestCand.vy, 0.004);
   return { athlete: bestCand.athlete, vx: jittered.vx, vy: jittered.vy };
 }
