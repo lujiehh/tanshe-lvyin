@@ -64,9 +64,10 @@ export class UIManager {
   private changeFormationBtn: HTMLButtonElement;
   private muteBtn: HTMLButtonElement;
   private muteIcon: HTMLElement;
+  private menuBtn: HTMLButtonElement;
+  private menuDropdown: HTMLElement;
   private restartBtn: HTMLButtonElement;
   private formationBtn: HTMLButtonElement;
-  private formationBtnText: HTMLElement;
 
   // Online lobby elements
   private onlinePanel: HTMLElement;
@@ -85,7 +86,6 @@ export class UIManager {
 
   // Gameplay guide modal elements
   private helpTitleBtn: HTMLButtonElement;
-  private helpHudBtn: HTMLButtonElement;
   private helpCloseBtn: HTMLButtonElement;
   private helpOkBtn: HTMLButtonElement;
 
@@ -166,9 +166,10 @@ export class UIManager {
     this.changeFormationBtn = document.getElementById('btn-change-formation') as HTMLButtonElement;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.muteIcon = document.getElementById('mute-icon')!;
+    this.menuBtn = document.getElementById('btn-menu') as HTMLButtonElement;
+    this.menuDropdown = document.getElementById('hud-menu-dropdown')!;
     this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
     this.formationBtn = document.getElementById('btn-formation') as HTMLButtonElement;
-    this.formationBtnText = document.getElementById('btn-formation-text')!;
 
     this.onlinePanel = document.getElementById('online-panel')!;
     this.onlineEntryView = document.getElementById('online-entry-view')!;
@@ -185,7 +186,6 @@ export class UIManager {
     this.onlineStatusText = document.getElementById('online-status-text')!;
 
     this.helpTitleBtn = document.getElementById('btn-help-title') as HTMLButtonElement;
-    this.helpHudBtn = document.getElementById('btn-help-hud') as HTMLButtonElement;
     this.helpCloseBtn = document.getElementById('btn-help-close') as HTMLButtonElement;
     this.helpOkBtn = document.getElementById('btn-help-ok') as HTMLButtonElement;
 
@@ -290,7 +290,6 @@ export class UIManager {
     };
 
     this.helpTitleBtn.addEventListener('click', openHelp);
-    this.helpHudBtn.addEventListener('click', openHelp);
     this.helpCloseBtn.addEventListener('click', closeHelp);
     this.helpOkBtn.addEventListener('click', closeHelp);
     this.helpOverlay.addEventListener('click', (e) => {
@@ -298,9 +297,36 @@ export class UIManager {
         closeHelp();
       }
     });
+
+    const closeMenu = () => {
+      this.menuDropdown.classList.add('hidden');
+      this.menuBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    this.menuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onUiClick();
+      const willOpen = this.menuDropdown.classList.contains('hidden');
+      this.menuDropdown.classList.toggle('hidden', !willOpen);
+      this.menuBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+
+    document.addEventListener('click', (e) => {
+      if (
+        !this.menuDropdown.classList.contains('hidden') &&
+        !this.menuDropdown.contains(e.target as Node) &&
+        !this.menuBtn.contains(e.target as Node)
+      ) {
+        closeMenu();
+      }
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.helpOverlay.classList.contains('hidden')) {
-        closeHelp();
+      if (e.key === 'Escape') {
+        if (!this.helpOverlay.classList.contains('hidden')) {
+          closeHelp();
+        }
+        closeMenu();
       }
     });
 
@@ -347,11 +373,15 @@ export class UIManager {
     });
 
     this.restartBtn.addEventListener('click', () => {
+      this.menuDropdown.classList.add('hidden');
+      this.menuBtn.setAttribute('aria-expanded', 'false');
       this.callbacks.onUiClick();
       this.callbacks.onRestart();
     });
 
     this.formationBtn.addEventListener('click', () => {
+      this.menuDropdown.classList.add('hidden');
+      this.menuBtn.setAttribute('aria-expanded', 'false');
       this.callbacks.onUiClick();
       this.callbacks.onReturnToTitle();
     });
@@ -632,12 +662,10 @@ export class UIManager {
       this.blueTeamName.textContent = online.role === 'host' ? '蓝队(你)' : '蓝队(房主)';
       this.redTeamName.textContent = online.role === 'guest' ? '红队(你)' : '红队(对手)';
       this.restartBtn.classList.toggle('hidden', online.role === 'guest');
-      this.formationBtnText.textContent = '大厅';
     } else {
       this.blueTeamName.textContent = '蓝队';
       this.redTeamName.textContent = state.mode === 'ai' ? '电脑红队' : '红队';
       this.restartBtn.classList.remove('hidden');
-      this.formationBtnText.textContent = '阵型';
     }
 
     const blueForm = FORMATIONS[state.formations.blue] ?? FORMATIONS[DEFAULT_FORMATION];
@@ -727,12 +755,12 @@ export class UIManager {
         const teamText = state.winner === 'blue' ? '蓝队' : '红队';
         winnerLabel = state.winner === myOnlineTeam ? `你赢了！（${teamText}胜）` : `对手获胜（${teamText}胜）`;
         this.playAgainBtn.textContent = online.role === 'host' ? '再来一局' : '请求再来一局';
-        this.changeFormationBtn.textContent = '返回房间大厅';
+        this.changeFormationBtn.textContent = '返回大厅';
       } else {
         winnerLabel =
           state.winner === 'blue' ? '蓝队获胜！' : state.mode === 'ai' ? '电脑红队获胜！' : '红队获胜！';
         this.playAgainBtn.textContent = '再来一局';
-        this.changeFormationBtn.textContent = '更换阵型';
+        this.changeFormationBtn.textContent = '返回大厅';
       }
       this.victoryTitle.textContent = winnerLabel;
       this.vicBlue.textContent = String(state.score.blue);

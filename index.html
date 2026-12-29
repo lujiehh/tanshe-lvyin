@@ -221,8 +221,73 @@
       right: 0;
       top: 0;
       display: flex;
+      align-items: center;
       gap: 8px;
       pointer-events: auto;
+    }
+
+    .hud-menu-wrap {
+      position: relative;
+    }
+
+    .hud-menu-dropdown {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      min-width: 138px;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(11, 22, 34, 0.96);
+      border: 1.5px solid rgba(56, 189, 248, 0.42);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 30;
+    }
+
+    .hud-menu-item {
+      width: 100%;
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.04);
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .hud-menu-item:hover {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .hud-menu-item:active {
+      transform: scale(0.97);
+    }
+
+    @media (max-width: 820px) {
+      #hud-top {
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+      }
+      .hud-actions {
+        position: static;
+        flex-shrink: 0;
+      }
+      .goal-target-chip {
+        display: none;
+      }
     }
 
     .icon-btn {
@@ -720,47 +785,54 @@
         padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
       }
       #hud-top {
-        flex-direction: column;
+        flex-direction: row;
+        justify-content: space-between;
         align-items: center;
-        gap: 4px;
+        gap: 6px;
+      }
+      .scoreboard-wrap {
+        flex: 1;
+        min-width: 0;
+        align-items: flex-start;
       }
       .goal-target-chip {
         display: none;
       }
       .hud-actions {
         position: static;
-        justify-content: center;
-        gap: 6px;
-      }
-      .scoreboard {
-        padding: 3px 8px;
-        gap: 6px;
-      }
-      .team-pill {
-        padding: 2px 7px;
+        justify-content: flex-end;
         gap: 5px;
       }
+      .scoreboard {
+        padding: 3px 7px;
+        gap: 5px;
+      }
+      .team-pill {
+        padding: 2px 6px;
+        gap: 4px;
+      }
       .team-name {
-        font-size: 12px;
+        font-size: 11px;
       }
       .team-score {
-        font-size: 19px;
+        font-size: 18px;
+        min-width: 16px;
       }
       .timer-box {
-        min-width: 64px;
+        min-width: 54px;
       }
       .timer-value {
-        font-size: 16px;
+        font-size: 15px;
       }
       .timer-bar-bg {
-        width: 56px;
+        width: 48px;
       }
       .hud-actions .icon-btn {
-        height: 32px;
-        min-width: 38px;
+        height: 36px;
+        min-width: 36px;
         padding: 0 9px;
         font-size: 12px;
-        border-radius: 9px;
+        border-radius: 10px;
       }
       .hint-pill {
         font-size: 11px;
@@ -1436,18 +1508,22 @@
       </div>
 
       <div class="hud-actions">
-        <button id="btn-help-hud" class="icon-btn" type="button" aria-label="玩法说明">
-          <span>?</span><span class="btn-text">玩法</span>
-        </button>
-        <button id="btn-formation" class="icon-btn" type="button" aria-label="调整阵型">
-          <span>⊞</span><span id="btn-formation-text" class="btn-text">阵型</span>
-        </button>
         <button id="btn-mute" class="icon-btn" type="button" aria-label="切换音效">
-          <span id="mute-icon">🔊</span><span class="btn-text">音效</span>
+          <span id="mute-icon">🔊</span>
         </button>
-        <button id="btn-restart" class="icon-btn" type="button" aria-label="重新开始">
-          <span>↻</span><span class="btn-text">重开</span>
-        </button>
+        <div class="hud-menu-wrap">
+          <button id="btn-menu" class="icon-btn" type="button" aria-label="游戏菜单" aria-expanded="false">
+            <span>☰</span><span class="btn-text">菜单</span>
+          </button>
+          <div id="hud-menu-dropdown" class="hud-menu-dropdown hidden">
+            <button id="btn-restart" class="hud-menu-item" type="button">
+              <span>↻</span><span>重新开局</span>
+            </button>
+            <button id="btn-formation" class="hud-menu-item" type="button">
+              <span>🏠</span><span>返回大厅</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1613,7 +1689,7 @@
       </div>
       <p id="victory-summary" class="game-subtitle">精彩绝伦的弹射对决！</p>
       <div class="victory-actions">
-        <button id="btn-change-formation" class="secondary-btn" type="button">更换阵型</button>
+        <button id="btn-change-formation" class="secondary-btn" type="button">返回大厅</button>
         <button id="btn-play-again" class="primary-btn" type="button">再来一局</button>
       </div>
     </div>
@@ -1688,6 +1764,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=3"></script>
+  <script src="dist/bundle.js?v=4"></script>
 </body>
 </html>
