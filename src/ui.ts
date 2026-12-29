@@ -118,7 +118,7 @@ export class UIManager {
   private vicBlue: HTMLElement;
   private vicRed: HTMLElement;
 
-  private selectedMode: GameMode = 'pvp';
+  private selectedMode: GameMode = 'ai';
   private selectedFormations: TeamFormations = {
     blue: DEFAULT_FORMATION,
     red: DEFAULT_FORMATION,
@@ -392,7 +392,7 @@ export class UIManager {
     this.backLocalBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.hideDisconnectOverlay();
-      this.selectMode('pvp');
+      this.selectMode('ai');
       this.callbacks.onBackToLocal();
     });
 

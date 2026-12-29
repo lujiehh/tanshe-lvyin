@@ -207,7 +207,7 @@ export class PitchScene {
     this.guestAthleteTargets.clear();
     this.guestBallTarget = null;
 
-    this.matchState = this.createInitialMatchState('pvp', 'title', this.selectedFormations);
+    this.matchState = this.createInitialMatchState('ai', 'title', this.selectedFormations);
 
     const canvas = document.createElement('canvas');
     canvas.style.display = 'block';
@@ -1006,13 +1006,16 @@ export class PitchScene {
 
     const portrait = cssH > cssW;
     this.isPortrait = portrait;
-    // In portrait: Blue (world left) sits at the bottom (-90 deg), EXCEPT for online Red Guest
-    // who gets flipped +90 deg so their own Red team also sits at the bottom attacking upward!
-    const flipForGuest =
-      portrait &&
-      this.matchState?.screen !== 'title' &&
-      this.isOnlineGuest();
-    this.camRotation = portrait ? (flipForGuest ? Math.PI / 2 : -Math.PI / 2) : 0;
+    // Flip camera 180 deg for online Red Guest in BOTH portrait (+90 deg) and landscape (180 deg)
+    // so Red Guest always plays from the bottom (mobile) or left (desktop), just like Blue Host!
+    const flipForGuest = this.matchState?.screen !== 'title' && this.isOnlineGuest();
+    this.camRotation = portrait
+      ? flipForGuest
+        ? Math.PI / 2
+        : -Math.PI / 2
+      : flipForGuest
+        ? Math.PI
+        : 0;
 
     // Reserve clean top/bottom margins for the HTML scoreboard & bottom athlete card (in CSS px, scaled by DPR)
     let topSafeCss: number;
@@ -1053,8 +1056,9 @@ export class PitchScene {
       this.camCenterX = WORLD.width * 0.5 + (portraitDir * verticalBiasPx) / zoom;
       this.camCenterY = WORLD.height * 0.5;
     } else {
+      const landDir = this.camRotation === 0 ? 1 : -1;
       this.camCenterX = WORLD.width * 0.5;
-      this.camCenterY = WORLD.height * 0.5 - verticalBiasPx / zoom;
+      this.camCenterY = WORLD.height * 0.5 - (landDir * verticalBiasPx) / zoom;
     }
   }
 
@@ -1454,8 +1458,9 @@ export class PitchScene {
 
   private spawnCallout(x: number, y: number, label: string, colorHex: string): void {
     const portraitDir = this.camRotation > 0 ? -1 : 1;
+    const landDir = this.camRotation === 0 ? 1 : -1;
     const sx = this.isPortrait ? x + portraitDir * 16 : x;
-    const sy = this.isPortrait ? y : y - 16;
+    const sy = this.isPortrait ? y : y - landDir * 16;
     this.callouts.push({ x: sx, y: sy, label, colorHex, vy: -52, life: 0.9, maxLife: 0.9 });
   }
 
@@ -1503,7 +1508,8 @@ export class PitchScene {
         const portraitDir = this.camRotation > 0 ? -1 : 1;
         c.x += -portraitDir * c.vy * dt;
       } else {
-        c.y += c.vy * dt;
+        const landDir = this.camRotation === 0 ? 1 : -1;
+        c.y += landDir * c.vy * dt;
       }
       if (c.life <= 0) {
         this.callouts.splice(i, 1);
@@ -1838,6 +1844,7 @@ export class PitchScene {
       // Draw crisp athlete jersey number and role tag directly in Canvas 2D
       const textRot = -this.camRotation;
       const portraitDir = this.camRotation > 0 ? -1 : 1;
+      const landDir = this.camRotation === 0 ? 1 : -1;
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1845,7 +1852,10 @@ export class PitchScene {
 
       // Jersey number
       ctx.save();
-      ctx.translate(this.isPortrait ? a.x - portraitDir : a.x, this.isPortrait ? a.y : a.y + 1);
+      ctx.translate(
+        this.isPortrait ? a.x - portraitDir : a.x,
+        this.isPortrait ? a.y : a.y + landDir
+      );
       ctx.rotate(textRot);
       ctx.font = `700 ${Math.round(a.radius * 0.68)}px "ChakraPetch", monospace`;
       ctx.lineWidth = 3;
@@ -1861,7 +1871,7 @@ export class PitchScene {
         ctx.save();
         ctx.translate(
           this.isPortrait ? a.x - portraitDir * (a.radius + 11) : a.x,
-          this.isPortrait ? a.y : a.y + a.radius + 11
+          this.isPortrait ? a.y : a.y + landDir * (a.radius + 11)
         );
         ctx.rotate(textRot);
         ctx.globalAlpha = isAimPhase ? 0.92 : 0.45;
