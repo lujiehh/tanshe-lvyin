@@ -4,7 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="pillowfort:mobile-ready" content="any">
-  <title>弹射绿茵</title>
+  <title>弹射绿茵 - 2D 物理弹射足球</title>
+  <meta name="description" content="拖拽蓄力撞击射门的 2D 物理弹射足球小游戏！5 大特色球员、4 套阵型、三档智能人机、支持好友房间联机，手机电脑免下载秒开！">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="弹射绿茵 · 2D 物理弹射足球">
+  <meta property="og:description" content="像弹珠一样拖拽蓄力撞球射门！支持三档智能人机、本地双人与好友房间联机，手机电脑点开即玩。">
+  <meta property="og:url" content="https://game.zhizhucode.cn/">
+  <meta property="og:image" content="https://game.zhizhucode.cn/assets/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="弹射绿茵 · 2D 物理弹射足球">
+  <meta name="twitter:description" content="像弹珠一样拖拽蓄力撞球射门！支持三档智能人机、本地双人与好友房间联机，手机电脑免下载秒开。">
+  <meta name="twitter:image" content="https://game.zhizhucode.cn/assets/og-cover.png">
   <style>
     @font-face {
       font-family: 'ChakraPetch';
@@ -823,6 +836,42 @@
 
     .victory-actions .secondary-btn {
       flex: 1;
+    }
+
+    .career-strip {
+      width: 100%;
+      padding: 7px 12px;
+      border-radius: 12px;
+      background: rgba(7, 15, 25, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #bae6fd;
+      text-align: center;
+      line-height: 1.4;
+    }
+
+    .share-result-btn {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(250, 204, 21, 0.5);
+      background: rgba(250, 204, 21, 0.14);
+      color: #fef08a;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .share-result-btn:hover {
+      background: rgba(250, 204, 21, 0.24);
+    }
+
+    .share-result-btn:active {
+      transform: scale(0.97);
     }
 
     .victory-score {
@@ -1935,6 +1984,8 @@
         <span id="vic-red" class="red-num">1</span>
       </div>
       <p id="victory-summary" class="game-subtitle">精彩绝伦的弹射对决！</p>
+      <div id="career-strip" class="career-strip hidden"></div>
+      <button id="btn-share-result" class="share-result-btn" type="button">📋 复制战绩发给朋友</button>
       <div class="victory-actions">
         <button id="btn-change-formation" class="secondary-btn" type="button">返回大厅</button>
         <button id="btn-play-again" class="primary-btn" type="button">再来一局</button>
@@ -2011,6 +2062,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=17"></script>
+  <script src="dist/bundle.js?v=18"></script>
 </body>
 </html>

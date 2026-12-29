@@ -11,6 +11,16 @@ import {
   TeamId,
 } from './types';
 
+const CAREER_STORAGE_KEY = 'tanshe_lvyin_career_v1';
+
+interface CareerStats {
+  wins: number;
+  goals: number;
+  streak: number;
+  bestStreak: number;
+  hardWins: number;
+}
+
 const DIFF_LABELS: Record<AIDifficulty, string> = {
   easy: '简单',
   normal: '普通',
@@ -127,6 +137,10 @@ export class UIManager {
   private victorySummary: HTMLElement;
   private vicBlue: HTMLElement;
   private vicRed: HTMLElement;
+  private careerStrip: HTMLElement;
+  private shareResultBtn: HTMLButtonElement;
+  private lastShareText = '';
+  private recordedVictoryKey = '';
 
   private selectedMode: GameMode = 'ai';
   private selectedDifficulty: AIDifficulty = 'normal';
@@ -238,6 +252,8 @@ export class UIManager {
     this.victorySummary = document.getElementById('victory-summary')!;
     this.vicBlue = document.getElementById('vic-blue')!;
     this.vicRed = document.getElementById('vic-red')!;
+    this.careerStrip = document.getElementById('career-strip')!;
+    this.shareResultBtn = document.getElementById('btn-share-result') as HTMLButtonElement;
 
     this.bindEvents();
     this.updateModeUI();
@@ -455,6 +471,12 @@ export class UIManager {
     this.changeFormationBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.callbacks.onReturnToTitle();
+    });
+
+    this.shareResultBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      if (!this.lastShareText) return;
+      this.copyTextWithFeedback(this.lastShareText, this.shareResultBtn, '📋 复制战绩发给朋友');
     });
 
     this.restartBtn.addEventListener('click', () => {
@@ -870,9 +892,14 @@ export class UIManager {
       }
     }
 
+    if (!isOver) {
+      this.recordedVictoryKey = '';
+    }
+
     // Victory screen
     if (isOver && state.winner) {
       let winnerLabel: string;
+      const diffName = DIFF_LABELS[state.aiDifficulty ?? 'normal'];
       if (isOnlineMatch) {
         const teamText = state.winner === 'blue' ? '蓝队' : '红队';
         winnerLabel = state.winner === myOnlineTeam ? `你赢了！（${teamText}胜）` : `对手获胜（${teamText}胜）`;
@@ -880,7 +907,7 @@ export class UIManager {
         this.changeFormationBtn.textContent = '返回大厅';
       } else {
         winnerLabel =
-          state.winner === 'blue' ? '蓝队获胜！' : state.mode === 'ai' ? '电脑红队获胜！' : '红队获胜！';
+          state.winner === 'blue' ? '蓝队获胜！' : state.mode === 'ai' ? `电脑(${diffName})获胜！` : '红队获胜！';
         this.playAgainBtn.textContent = '再来一局';
         this.changeFormationBtn.textContent = '返回大厅';
       }
@@ -888,6 +915,100 @@ export class UIManager {
       this.vicBlue.textContent = String(state.score.blue);
       this.vicRed.textContent = String(state.score.red);
       this.victorySummary.textContent = `历经 ${state.turnCount} 回合激战，率先攻入 ${RULES.winScore} 球赢得胜利！`;
+
+      const victoryKey = `${state.mode}:${state.score.blue}-${state.score.red}:${state.turnCount}:${state.winner}`;
+      if (this.recordedVictoryKey !== victoryKey) {
+        this.recordedVictoryKey = victoryKey;
+        const isOnlineFlag = Boolean(isOnlineMatch);
+        const stats = this.recordCareerResult(state, isOnlineFlag, myOnlineTeam);
+        this.renderCareerAndShare(state, stats, isOnlineFlag, myOnlineTeam);
+      }
+    }
+  }
+
+  private loadCareerStats(): CareerStats {
+    try {
+      const raw = window.localStorage.getItem(CAREER_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CareerStats>;
+        return {
+          wins: Number(parsed.wins) || 0,
+          goals: Number(parsed.goals) || 0,
+          streak: Number(parsed.streak) || 0,
+          bestStreak: Number(parsed.bestStreak) || 0,
+          hardWins: Number(parsed.hardWins) || 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { wins: 0, goals: 0, streak: 0, bestStreak: 0, hardWins: 0 };
+  }
+
+  private recordCareerResult(
+    state: MatchState,
+    isOnlineMatch: boolean,
+    myOnlineTeam: TeamId | null
+  ): CareerStats {
+    const stats = this.loadCareerStats();
+    if (state.mode === 'ai') {
+      stats.goals += state.score.blue;
+      if (state.winner === 'blue') {
+        stats.wins += 1;
+        stats.streak += 1;
+        if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
+        if (state.aiDifficulty === 'hard') stats.hardWins += 1;
+      } else {
+        stats.streak = 0;
+      }
+    } else if (isOnlineMatch && myOnlineTeam) {
+      stats.goals += state.score[myOnlineTeam];
+      if (state.winner === myOnlineTeam) {
+        stats.wins += 1;
+        stats.streak += 1;
+        if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
+      } else {
+        stats.streak = 0;
+      }
+    }
+    try {
+      window.localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(stats));
+    } catch {
+      // ignore
+    }
+    return stats;
+  }
+
+  private renderCareerAndShare(
+    state: MatchState,
+    stats: CareerStats,
+    isOnlineMatch: boolean,
+    myOnlineTeam: TeamId | null
+  ): void {
+    const parts = [`累计胜场 ${stats.wins}`, `总进球 ${stats.goals}`];
+    if (stats.streak >= 2) parts.push(`🔥 当前 ${stats.streak} 连胜`);
+    if (stats.hardWins > 0) parts.push(`🏆 击败困难人机 ${stats.hardWins} 次`);
+    this.careerStrip.textContent = `生涯战绩：${parts.join(' · ')}`;
+    this.careerStrip.classList.remove('hidden');
+
+    const url = 'https://game.zhizhucode.cn/';
+    const diffName = DIFF_LABELS[state.aiDifficulty ?? 'normal'];
+    const scoreStr = `${state.score.blue}:${state.score.red}`;
+    if (state.mode === 'ai') {
+      if (state.winner === 'blue') {
+        const streakNote = stats.streak >= 2 ? `（已 ${stats.streak} 连胜！）` : '';
+        this.lastShareText = `⚽ 我在《弹射绿茵》以 ${scoreStr} 击败了${diffName}人机${streakNote}手机电脑免下载秒开，来踢一局试试 👉 ${url}`;
+      } else {
+        this.lastShareText = `⚽ 《弹射绿茵》的${diffName}人机有点猛，刚踢了个 ${scoreStr}，不服来战 👉 ${url}`;
+      }
+    } else if (isOnlineMatch && myOnlineTeam) {
+      const won = state.winner === myOnlineTeam;
+      this.lastShareText = won
+        ? `⚽ 刚在《弹射绿茵》联机对战 ${scoreStr} 拿下胜利！免下载点开就能开房踢 👉 ${url}`
+        : `⚽ 刚在《弹射绿茵》和朋友联机激战 ${state.turnCount} 回合（${scoreStr}），太上头了 👉 ${url}`;
+    } else {
+      const side = state.winner === 'blue' ? '蓝队' : '红队';
+      this.lastShareText = `⚽ 刚在《弹射绿茵》本地双人对战踢出 ${scoreStr}（${side}胜），点开就能玩 👉 ${url}`;
     }
   }
 

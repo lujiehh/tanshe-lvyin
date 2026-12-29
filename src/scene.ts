@@ -117,6 +117,9 @@ export class PitchScene {
   private ballTrail: Array<{ x: number; y: number; alpha: number }> = [];
 
   private hitStopTimer = 0;
+  private goalSlowMoTimer = 0;
+  private goalFlashTimer = 0;
+  private goalFlashSide: 'left' | 'right' | null = null;
   private elapsedTime = 0;
   private lastTickSecond = 6;
   private paused = false;
@@ -1205,8 +1208,13 @@ export class PitchScene {
         }
       }
     } else if (this.matchState.phase === 'goal_celebration') {
-      // Keep physics gently rolling inside the net
-      stepPhysics(this.matchState, dt * 0.45);
+      // Cinematic bullet-time slow-mo right after crossing the goal line!
+      let simScale = 0.52;
+      if (this.goalSlowMoTimer > 0) {
+        this.goalSlowMoTimer = Math.max(0, this.goalSlowMoTimer - dt);
+        simScale = 0.18;
+      }
+      stepPhysics(this.matchState, dt * simScale);
       this.matchState.celebrationTimer -= dt;
       if (this.matchState.celebrationTimer <= 0) {
         this.finishGoalCelebration();
@@ -1304,6 +1312,9 @@ export class PitchScene {
         this.audio?.playSfx('whistle', { volume: 0.7 });
         this.audio?.playSfx('goal', { volume: 0.95 });
         this.shakeCamera(220, 0.009);
+        this.goalSlowMoTimer = 0.42;
+        this.goalFlashTimer = 0.95;
+        this.goalFlashSide = ev.x < PITCH.centerX ? 'left' : 'right';
         if (navigator.vibrate) navigator.vibrate([30, 40, 50]);
         this.spawnGoalConfetti(ev.x, ev.y);
       } else if (ev.type === 'heavy_hit') {
@@ -1352,6 +1363,9 @@ export class PitchScene {
     this.audio?.playSfx('whistle', { volume: 0.7 });
     this.audio?.playSfx('goal', { volume: 0.95 });
     this.shakeCamera(220, 0.009);
+    this.goalSlowMoTimer = 0.42;
+    this.goalFlashTimer = 0.95;
+    this.goalFlashSide = scoringTeam === 'blue' ? 'right' : 'left';
     if (navigator.vibrate) navigator.vibrate([30, 40, 50]);
 
     // Confetti burst across the pitch!
@@ -1490,6 +1504,10 @@ export class PitchScene {
   }
 
   private updateParticles(dt: number): void {
+    if (this.goalFlashTimer > 0) {
+      this.goalFlashTimer = Math.max(0, this.goalFlashTimer - dt);
+      if (this.goalFlashTimer <= 0) this.goalFlashSide = null;
+    }
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
       if (this.shakeTimer <= 0) this.shakeIntensity = 0;
@@ -1757,6 +1775,17 @@ export class PitchScene {
 
     if (this.pitchCanvas) {
       ctx.drawImage(this.pitchCanvas, 0, 0, WORLD.width, WORLD.height);
+    }
+
+    // Glowing goal-frame highlight pulse on goal!
+    if (this.goalFlashTimer > 0 && this.goalFlashSide) {
+      const pulse = Math.min(1, this.goalFlashTimer / 0.95);
+      const gx = this.goalFlashSide === 'left' ? PITCH.left - PITCH.goalDepth : PITCH.right;
+      const flashColor = this.goalFlashSide === 'left' ? TEAM_COLORS.red.light : TEAM_COLORS.blue.light;
+      dg.fillStyle(flashColor, 0.28 * pulse);
+      dg.fillRect(gx, PITCH.goalTop, PITCH.goalDepth, PITCH.goalHeight);
+      dg.lineStyle(6 + pulse * 4, 0xfef08a, 0.85 * pulse);
+      dg.strokeRect(gx, PITCH.goalTop, PITCH.goalDepth, PITCH.goalHeight);
     }
 
     // 1. Bumpers
