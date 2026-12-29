@@ -34,6 +34,7 @@ export class GameRoom extends DurableObject<Env> {
     const url = new URL(request.url);
     const role = url.searchParams.get('role') === 'guest' ? 'guest' : 'host';
     const roomCode = (url.searchParams.get('code') || '').toUpperCase();
+    const isQuickMatch = url.searchParams.get('qm') === '1';
 
     const existingHosts = this.ctx.getWebSockets('host');
     const existingGuests = this.ctx.getWebSockets('guest');
@@ -43,7 +44,7 @@ export class GameRoom extends DurableObject<Env> {
     const server = pair[1];
 
     if (role === 'guest') {
-      if (existingHosts.length === 0) {
+      if (existingHosts.length === 0 && !isQuickMatch) {
         server.accept();
         safeSend(server, { _sys: 'error', message: `未找到房间 ${roomCode}，请确认房主仍在等待界面` });
         server.close(4004, 'room-not-found');
@@ -71,7 +72,7 @@ export class GameRoom extends DurableObject<Env> {
 
     if (role === 'host') {
       safeSend(server, { _sys: 'room_ready', role: 'host', roomCode });
-      // If a guest was already attached, pair immediately
+      // If a guest was already attached (e.g. quick-match guest arrived first), pair immediately
       const guests = this.ctx.getWebSockets('guest');
       if (guests.length > 0) {
         safeSend(server, { _sys: 'peer_joined' });
@@ -79,9 +80,12 @@ export class GameRoom extends DurableObject<Env> {
       }
     } else {
       safeSend(server, { _sys: 'room_ready', role: 'guest', roomCode });
-      safeSend(server, { _sys: 'peer_joined' });
-      for (const h of this.ctx.getWebSockets('host')) {
-        safeSend(h, { _sys: 'peer_joined' });
+      const hosts = this.ctx.getWebSockets('host');
+      if (hosts.length > 0) {
+        safeSend(server, { _sys: 'peer_joined' });
+        for (const h of hosts) {
+          safeSend(h, { _sys: 'peer_joined' });
+        }
       }
     }
 

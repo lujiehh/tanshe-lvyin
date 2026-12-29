@@ -716,12 +716,13 @@ export class PitchScene {
       const localA = s.athletes.find((a) => a.id === netA.id);
       if (!localA) continue;
       const dist = Math.hypot(netA.x - localA.x, netA.y - localA.y);
-      if (snapImmediately || dist > 95 || s.phase === 'aim') {
+      if (snapImmediately || dist > 140 || s.phase === 'aim') {
         localA.x = netA.x;
         localA.y = netA.y;
-        this.guestAthleteTargets.delete(localA.id);
       } else {
-        this.guestAthleteTargets.set(localA.id, { x: netA.x, y: netA.y });
+        // Gentle authoritative drift correction on top of 60fps local physics
+        localA.x += (netA.x - localA.x) * 0.32;
+        localA.y += (netA.y - localA.y) * 0.32;
       }
       localA.vx = netA.vx;
       localA.vy = netA.vy;
@@ -731,13 +732,13 @@ export class PitchScene {
     }
 
     const ballDist = Math.hypot(snapshot.ball.x - s.ball.x, snapshot.ball.y - s.ball.y);
-    if (snapImmediately || ballDist > 110 || s.phase === 'aim') {
+    if (snapImmediately || ballDist > 160 || s.phase === 'aim') {
       s.ball.x = snapshot.ball.x;
       s.ball.y = snapshot.ball.y;
-      this.guestBallTarget = null;
       if (snapImmediately) this.ballTrail = [];
     } else {
-      this.guestBallTarget = { x: snapshot.ball.x, y: snapshot.ball.y };
+      s.ball.x += (snapshot.ball.x - s.ball.x) * 0.35;
+      s.ball.y += (snapshot.ball.y - s.ball.y) * 0.35;
     }
     s.ball.vx = snapshot.ball.vx;
     s.ball.vy = snapshot.ball.vy;
@@ -783,33 +784,10 @@ export class PitchScene {
     }
 
     if (s.phase === 'moving' || s.phase === 'goal_celebration') {
-      const blend = Math.min(1, dt * 16);
-      for (const a of s.athletes) {
-        a.x += a.vx * dt;
-        a.y += a.vy * dt;
-        const damp = Math.exp(-a.drag * dt);
-        a.vx *= damp;
-        a.vy *= damp;
-        const tgt = this.guestAthleteTargets.get(a.id);
-        if (tgt) {
-          a.x += (tgt.x - a.x) * blend;
-          a.y += (tgt.y - a.y) * blend;
-        }
-        if (a.boostedTimer > 0) a.boostedTimer = Math.max(0, a.boostedTimer - dt);
-        if (a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt);
-      }
-
-      s.ball.x += s.ball.vx * dt;
-      s.ball.y += s.ball.vy * dt;
-      const bDamp = Math.exp(-s.ball.drag * dt);
-      s.ball.vx *= bDamp;
-      s.ball.vy *= bDamp;
-      if (this.guestBallTarget) {
-        s.ball.x += (this.guestBallTarget.x - s.ball.x) * blend;
-        s.ball.y += (this.guestBallTarget.y - s.ball.y) * blend;
-      }
+      // Run full 60fps local physics prediction on Guest so movement & bounces are butter-smooth
+      // while Host snapshots gently correct any drift and remain authoritative for goals/turns.
+      stepPhysics(s, s.phase === 'goal_celebration' ? dt * 0.45 : dt);
       const ballSpeed = Math.hypot(s.ball.vx, s.ball.vy);
-      s.ball.spinAngle += (ballSpeed * dt) / s.ball.radius;
       if (ballSpeed > 180) {
         this.ballTrail.push({ x: s.ball.x, y: s.ball.y, alpha: 0.55 });
         if (this.ballTrail.length > 14) this.ballTrail.shift();
@@ -963,6 +941,10 @@ export class PitchScene {
             this.pendingGuestShot = true;
             this.pendingGuestShotTimer = 1.2;
             this.net.send({ type: 'shot', athleteId: athlete.id, vx, vy });
+            // Client-side instant launch prediction so Guest feels zero input lag!
+            athlete.vx = vx;
+            athlete.vy = vy;
+            this.matchState.phase = 'moving';
             this.audio?.playSfx('kick', { volume: 0.65, rate: 0.92 + powerRatio * 0.25 });
             this.spawnSparks(athlete.x, athlete.y, 10, TEAM_COLORS[athlete.team].light, 190);
           }
@@ -1189,7 +1171,7 @@ export class PitchScene {
 
       if (this.isOnlineHost()) {
         this.netSyncAccum += dt;
-        if (this.netSyncAccum >= 0.04 || this.pendingNetEvents.length > 0) {
+        if (this.netSyncAccum >= 0.08 || this.pendingNetEvents.length > 0) {
           this.broadcastHostState();
         }
       }

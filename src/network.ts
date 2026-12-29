@@ -3,16 +3,20 @@ import { ConnectionStatus, NetMessage, NetworkRole, OnlineLobbyState } from './t
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DEFAULT_WS_ORIGIN = 'wss://tanshe-lvyin.isspiderya.workers.dev';
 
-function getWsOrigin(): string {
+function getWsOrigins(): string[] {
+  const list: string[] = [];
   try {
     const loc = window.location;
-    if (loc.hostname.endsWith('.workers.dev')) {
-      return `wss://${loc.host}`;
+    if (loc.protocol === 'https:' && loc.host) {
+      list.push(`wss://${loc.host}`);
     }
   } catch {
     // ignore
   }
-  return DEFAULT_WS_ORIGIN;
+  if (!list.includes(DEFAULT_WS_ORIGIN)) {
+    list.push(DEFAULT_WS_ORIGIN);
+  }
+  return list;
 }
 
 export interface NetworkCallbacks {
@@ -148,69 +152,83 @@ export class RoomNetworkManager {
     this.transport = 'none';
     this.peerConnected = false;
     this.signalingState = 'connecting';
-    this.signalingBackend = 'Cloudflare WSS';
+    this.signalingBackend = 'WSS';
     this.setStatus('matching', '正在连接全网匹配大厅...');
 
-    const url = `${getWsOrigin()}/ws/quickmatch`;
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url);
-    } catch {
-      this.setStatus('error', '无法连接匹配服务器，请检查网络后重试');
-      return;
-    }
-    this.qmWs = ws;
-
-    ws.onopen = () => {
-      if (seq !== this.sessionSeq) {
-        ws.close();
-        return;
-      }
-      this.signalingState = 'online';
-      this.setStatus('matching', '正在全网寻找在线对手...（也可让同学同时点「快速匹配」）');
-      this.startWsKeepalive(ws, seq);
-    };
-
-    ws.onmessage = (ev) => {
-      if (seq !== this.sessionSeq) return;
-      let pkt: SysPacket;
-      try {
-        pkt = JSON.parse(String(ev.data)) as SysPacket;
-      } catch {
-        return;
-      }
-      if (pkt._sys === 'waiting') {
-        this.setStatus('matching', '正在全网寻找在线对手...（也可让同学同时点「快速匹配」）');
-      } else if (pkt._sys === 'matched' && pkt.roomCode && (pkt.role === 'host' || pkt.role === 'guest')) {
-        const matchedCode = sanitizeRoomCode(pkt.roomCode);
-        const matchedRole = pkt.role;
-        this.closeQmSocket();
-        if (matchedRole === 'host') {
-          this.createRoom(matchedCode);
-          this.setStatus('connecting', `已匹配到在线对手（房间 ${matchedCode}），正在建立对战通道...`);
-        } else {
-          this.setStatus('connecting', `已匹配到在线对手（房间 ${matchedCode}），正在加入房间...`);
-          this.retryTimer = window.setTimeout(() => {
-            if (seq !== this.sessionSeq) return;
-            this.joinRoom(matchedCode, 2);
-          }, 320);
-        }
-      }
-    };
-
-    ws.onerror = () => {
-      // handled in onclose
-    };
-
-    ws.onclose = () => {
-      if (seq !== this.sessionSeq) return;
-      this.qmWs = null;
-      this.clearWsKeepalive();
-      if (this.status === 'matching') {
+    const origins = getWsOrigins();
+    const tryOrigin = (idx: number) => {
+      if (seq !== this.sessionSeq || this.status !== 'matching') return;
+      const origin = origins[idx];
+      if (!origin) {
         this.signalingState = 'blocked';
-        this.setStatus('error', '与匹配大厅连接中断，请重试（或直接创建房间发房间码）');
+        this.setStatus('error', '无法连接匹配大厅，请检查网络或重试');
+        return;
       }
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(`${origin}/ws/quickmatch`);
+      } catch {
+        tryOrigin(idx + 1);
+        return;
+      }
+      this.qmWs = ws;
+      let opened = false;
+
+      ws.onopen = () => {
+        if (seq !== this.sessionSeq) {
+          ws.close();
+          return;
+        }
+        opened = true;
+        this.signalingState = 'online';
+        this.setStatus('matching', '正在全网寻找在线对手...（也可让同学同时点「快速匹配」）');
+        this.startWsKeepalive(ws, seq);
+      };
+
+      ws.onmessage = (ev) => {
+        if (seq !== this.sessionSeq) return;
+        let pkt: SysPacket;
+        try {
+          pkt = JSON.parse(String(ev.data)) as SysPacket;
+        } catch {
+          return;
+        }
+        if (pkt._sys === 'waiting') {
+          this.setStatus('matching', '正在全网寻找在线对手...（也可让同学同时点「快速匹配」）');
+        } else if (pkt._sys === 'matched' && pkt.roomCode && (pkt.role === 'host' || pkt.role === 'guest')) {
+          const matchedCode = sanitizeRoomCode(pkt.roomCode);
+          const matchedRole = pkt.role;
+          this.closeQmSocket();
+          if (matchedRole === 'host') {
+            this.createRoom(matchedCode, idx);
+            this.setStatus('connecting', `已匹配到在线对手（房间 ${matchedCode}），正在建立对战通道...`);
+          } else {
+            this.joinRoom(matchedCode, 2, true, idx);
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        // handled in onclose
+      };
+
+      ws.onclose = () => {
+        if (seq !== this.sessionSeq) return;
+        this.qmWs = null;
+        this.clearWsKeepalive();
+        if (this.status === 'matching') {
+          if (!opened && idx + 1 < origins.length) {
+            tryOrigin(idx + 1);
+          } else {
+            this.signalingState = 'blocked';
+            this.setStatus('error', '与匹配大厅连接中断，请重试（或直接创建房间发房间码）');
+          }
+        }
+      };
     };
+
+    tryOrigin(0);
   }
 
   public cancelQuickMatch(): void {
@@ -219,7 +237,7 @@ export class RoomNetworkManager {
 
   // ---- Create / Join Room ----
 
-  public createRoom(preferredCode?: string): string {
+  public createRoom(preferredCode?: string, originIdx = 0): string {
     this.cleanupInternal(false);
     const seq = ++this.sessionSeq;
     const code = preferredCode ? sanitizeRoomCode(preferredCode) : generateRoomCode(6);
@@ -228,19 +246,19 @@ export class RoomNetworkManager {
     this.transport = 'none';
     this.peerConnected = false;
     this.signalingState = 'connecting';
-    this.signalingBackend = 'Cloudflare WSS';
+    this.signalingBackend = 'WSS';
     this.setStatus('creating', '正在创建云端房间...');
 
     // 1. Same-origin BroadcastChannel fast path
     this.openBroadcastChannel(code, seq);
 
-    // 2. Port-443 WebSocket Room Relay
-    this.openRoomSocket(code, 'host', seq, 0);
+    // 2. Port-443 WebSocket Room Relay (same-origin EdgeOne proxy -> Cloudflare fallback)
+    this.openRoomSocket(code, 'host', seq, 0, false, originIdx);
 
     return code;
   }
 
-  public joinRoom(rawCode: string, retriesLeft = 0): boolean {
+  public joinRoom(rawCode: string, retriesLeft = 0, isQuickMatch = false, originIdx = 0): boolean {
     const code = sanitizeRoomCode(rawCode);
     if (code.length < 4) {
       this.setStatus('error', '请输入有效的房间码（至少 4 位）');
@@ -254,7 +272,7 @@ export class RoomNetworkManager {
     this.transport = 'none';
     this.peerConnected = false;
     this.signalingState = 'connecting';
-    this.signalingBackend = 'Cloudflare WSS';
+    this.signalingBackend = 'WSS';
     this.setStatus('connecting', `正在加入房间 ${code}...`);
 
     // 1. Same-origin BroadcastChannel fast path
@@ -264,7 +282,7 @@ export class RoomNetworkManager {
     }
 
     // 2. Port-443 WebSocket Room Relay
-    this.openRoomSocket(code, 'guest', seq, retriesLeft);
+    this.openRoomSocket(code, 'guest', seq, retriesLeft, isQuickMatch, originIdx);
 
     // 3. Connection timeout guard (15s)
     this.connectTimeoutTimer = window.setTimeout(() => {
@@ -325,7 +343,14 @@ export class RoomNetworkManager {
 
   // ---- Port-443 WebSocket Room Relay ----
 
-  private openRoomSocket(code: string, role: 'host' | 'guest', seq: number, retriesLeft: number): void {
+  private openRoomSocket(
+    code: string,
+    role: 'host' | 'guest',
+    seq: number,
+    retriesLeft: number,
+    isQuickMatch = false,
+    originIdx = 0
+  ): void {
     if (typeof WebSocket === 'undefined') {
       if (role === 'host') {
         this.signalingState = 'blocked';
@@ -334,12 +359,25 @@ export class RoomNetworkManager {
       return;
     }
 
-    const url = `${getWsOrigin()}/ws/room/${encodeURIComponent(code)}?role=${role}`;
+    const origins = getWsOrigins();
+    const origin = origins[originIdx];
+    if (!origin) {
+      if (role === 'guest' && !this.peerConnected) {
+        this.role = 'none';
+        this.setStatus('error', '无法连接联机服务器，请检查网络后重试');
+      }
+      return;
+    }
+
+    const qmFlag = isQuickMatch ? '&qm=1' : '';
+    const url = `${origin}/ws/room/${encodeURIComponent(code)}?role=${role}${qmFlag}`;
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
     } catch {
-      if (role === 'guest' && !this.peerConnected) {
+      if (originIdx + 1 < origins.length) {
+        this.openRoomSocket(code, role, seq, retriesLeft, isQuickMatch, originIdx + 1);
+      } else if (role === 'guest' && !this.peerConnected) {
         this.role = 'none';
         this.setStatus('error', '无法连接联机服务器，请检查网络后重试');
       }
@@ -347,6 +385,7 @@ export class RoomNetworkManager {
     }
     this.ws = ws;
 
+    let opened = false;
     let handledExplicitError = false;
 
     ws.onopen = () => {
@@ -354,6 +393,7 @@ export class RoomNetworkManager {
         ws.close();
         return;
       }
+      opened = true;
       this.signalingState = 'online';
       this.startWsKeepalive(ws, seq);
     };
@@ -427,17 +467,21 @@ export class RoomNetworkManager {
       }
 
       if (!handledExplicitError && !this.peerConnected) {
+        if (!opened && originIdx + 1 < origins.length) {
+          this.openRoomSocket(code, role, seq, retriesLeft, isQuickMatch, originIdx + 1);
+          return;
+        }
         if (role === 'host') {
           // Auto-reconnect host room socket after brief delay
           this.setStatus('creating', '云端连接波动，正在自动重连房间...');
           this.retryTimer = window.setTimeout(() => {
             if (seq !== this.sessionSeq || this.peerConnected || this.role !== 'host') return;
-            this.openRoomSocket(code, 'host', seq, 0);
+            this.openRoomSocket(code, 'host', seq, 0, isQuickMatch, originIdx);
           }, 1800);
         } else if (retriesLeft > 0) {
           this.retryTimer = window.setTimeout(() => {
             if (seq !== this.sessionSeq || this.peerConnected) return;
-            this.joinRoom(code, retriesLeft - 1);
+            this.joinRoom(code, retriesLeft - 1, isQuickMatch, originIdx);
           }, 700);
         } else {
           this.signalingState = 'blocked';

@@ -8,6 +8,7 @@
 /tsconfig.json
 /src
 /worker
+/functions
 /node_modules
 /.wrangler
 /.cloudflare
