@@ -303,12 +303,12 @@ export function stepPhysics(state: MatchState, dt: number): PhysicsEvent[] {
 
       // Left endline / Left goal box
       if (b.x - b.radius < PITCH.left) {
-        if (b.isBall && inGoalMouthY) {
-          // Ball can enter left goal box; constrain to goal interior net
+        if (inGoalMouthY) {
+          // Both ball and athletes can enter left goal box; constrain to goal interior net
           const backWall = PITCH.left - PITCH.goalDepth + b.radius;
           if (b.x < backWall) {
             b.x = backWall;
-            if (b.vx < 0) b.vx = -b.vx * 0.35;
+            if (b.vx < 0) b.vx = -b.vx * (b.isBall ? 0.35 : 0.45);
           }
           if (b.y - b.radius < PITCH.goalTop) {
             b.y = PITCH.goalTop + b.radius;
@@ -332,11 +332,11 @@ export function stepPhysics(state: MatchState, dt: number): PhysicsEvent[] {
 
       // Right endline / Right goal box
       if (b.x + b.radius > PITCH.right) {
-        if (b.isBall && inGoalMouthY) {
+        if (inGoalMouthY) {
           const backWall = PITCH.right + PITCH.goalDepth - b.radius;
           if (b.x > backWall) {
             b.x = backWall;
-            if (b.vx > 0) b.vx = -b.vx * 0.35;
+            if (b.vx > 0) b.vx = -b.vx * (b.isBall ? 0.35 : 0.45);
           }
           if (b.y - b.radius < PITCH.goalTop) {
             b.y = PITCH.goalTop + b.radius;
@@ -557,8 +557,9 @@ export function predictAimTrajectory(
       }
     }
 
-    // Check walls
+    // Check walls (allowing trajectory to enter goal box through goal mouth)
     let bounced = false;
+    const inGoalMouthY = y > PITCH.goalTop + PITCH.postRadius * 0.5 && y < PITCH.goalBottom - PITCH.postRadius * 0.5;
     if (y - r < PITCH.top) {
       y = PITCH.top + r;
       vy = Math.abs(vy);
@@ -569,13 +570,49 @@ export function predictAimTrajectory(
       bounced = true;
     }
     if (x - r < PITCH.left) {
-      x = PITCH.left + r;
-      vx = Math.abs(vx);
-      bounced = true;
+      if (inGoalMouthY) {
+        const backWall = PITCH.left - PITCH.goalDepth + r;
+        if (x < backWall) {
+          x = backWall;
+          vx = Math.abs(vx);
+          bounced = true;
+        }
+        if (y - r < PITCH.goalTop) {
+          y = PITCH.goalTop + r;
+          vy = Math.abs(vy);
+          bounced = true;
+        } else if (y + r > PITCH.goalBottom) {
+          y = PITCH.goalBottom - r;
+          vy = -Math.abs(vy);
+          bounced = true;
+        }
+      } else {
+        x = PITCH.left + r;
+        vx = Math.abs(vx);
+        bounced = true;
+      }
     } else if (x + r > PITCH.right) {
-      x = PITCH.right - r;
-      vx = -Math.abs(vx);
-      bounced = true;
+      if (inGoalMouthY) {
+        const backWall = PITCH.right + PITCH.goalDepth - r;
+        if (x > backWall) {
+          x = backWall;
+          vx = -Math.abs(vx);
+          bounced = true;
+        }
+        if (y - r < PITCH.goalTop) {
+          y = PITCH.goalTop + r;
+          vy = Math.abs(vy);
+          bounced = true;
+        } else if (y + r > PITCH.goalBottom) {
+          y = PITCH.goalBottom - r;
+          vy = -Math.abs(vy);
+          bounced = true;
+        }
+      } else {
+        x = PITCH.right - r;
+        vx = -Math.abs(vx);
+        bounced = true;
+      }
     }
 
     if (bounced) {
