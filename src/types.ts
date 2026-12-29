@@ -28,7 +28,7 @@ export interface OnlineLobbyState {
   status: ConnectionStatus;
   roomCode: string;
   statusMessage: string;
-  transport: 'none' | 'webrtc' | 'local';
+  transport: 'none' | 'ws' | 'webrtc' | 'local';
   peerConnected: boolean;
   signalingState?: 'connecting' | 'online' | 'blocked';
   signalingBackend?: string;

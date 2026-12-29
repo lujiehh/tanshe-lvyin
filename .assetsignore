@@ -7,6 +7,7 @@
 /package-lock.json
 /tsconfig.json
 /src
+/worker
 /node_modules
 /.wrangler
 /.cloudflare
