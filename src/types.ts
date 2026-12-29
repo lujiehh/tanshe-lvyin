@@ -15,6 +15,7 @@ export type NetworkRole = 'none' | 'host' | 'guest';
 
 export type ConnectionStatus =
   | 'idle'
+  | 'matching'
   | 'creating'
   | 'waiting'
   | 'connecting'
@@ -190,6 +191,7 @@ export type NetMessage =
   | { type: 'shot'; athleteId: string; vx: number; vy: number }
   | { type: 'state_sync'; snapshot: NetMatchSnapshot; events?: PhysicsEvent[] }
   | { type: 'banner'; title: string; sub: string; team?: TeamId; duration: number }
+  | { type: 'emote'; team: TeamId; text: string }
   | { type: 'return_lobby' }
   | { type: 'rematch_request' }
   | { type: 'ping'; t: number }

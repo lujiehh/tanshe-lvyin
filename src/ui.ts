@@ -20,6 +20,9 @@ export interface UICallbacks {
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
   onLeaveRoom: () => void;
+  onQuickMatch: () => void;
+  onCancelQuickMatch: () => void;
+  onSendEmote: (text: string) => void;
   onReconnect: () => void;
   onBackToLocal: () => void;
 }
@@ -72,7 +75,11 @@ export class UIManager {
   // Online lobby elements
   private onlinePanel: HTMLElement;
   private onlineEntryView: HTMLElement;
+  private onlineMatchingView: HTMLElement;
   private onlineRoomView: HTMLElement;
+  private quickMatchBtn: HTMLButtonElement;
+  private cancelMatchBtn: HTMLButtonElement;
+  private matchingStatusText: HTMLElement;
   private createRoomBtn: HTMLButtonElement;
   private joinRoomBtn: HTMLButtonElement;
   private roomCodeInput: HTMLInputElement;
@@ -83,6 +90,13 @@ export class UIManager {
   private leaveRoomBtn: HTMLButtonElement;
   private onlineStatusDot: HTMLElement;
   private onlineStatusText: HTMLElement;
+
+  // Online quick emote elements
+  private emoteBar: HTMLElement;
+  private emoteToast: HTMLElement;
+  private emoteButtons: HTMLButtonElement[];
+  private emoteToastTimer: number | null = null;
+  private emoteCooldownTimer: number | null = null;
 
   // Gameplay guide modal elements
   private helpTitleBtn: HTMLButtonElement;
@@ -173,7 +187,11 @@ export class UIManager {
 
     this.onlinePanel = document.getElementById('online-panel')!;
     this.onlineEntryView = document.getElementById('online-entry-view')!;
+    this.onlineMatchingView = document.getElementById('online-matching-view')!;
     this.onlineRoomView = document.getElementById('online-room-view')!;
+    this.quickMatchBtn = document.getElementById('btn-quick-match') as HTMLButtonElement;
+    this.cancelMatchBtn = document.getElementById('btn-cancel-match') as HTMLButtonElement;
+    this.matchingStatusText = document.getElementById('matching-status-text')!;
     this.createRoomBtn = document.getElementById('btn-create-room') as HTMLButtonElement;
     this.joinRoomBtn = document.getElementById('btn-join-room') as HTMLButtonElement;
     this.roomCodeInput = document.getElementById('input-room-code') as HTMLInputElement;
@@ -184,6 +202,10 @@ export class UIManager {
     this.leaveRoomBtn = document.getElementById('btn-leave-room') as HTMLButtonElement;
     this.onlineStatusDot = document.getElementById('online-status-dot')!;
     this.onlineStatusText = document.getElementById('online-status-text')!;
+
+    this.emoteBar = document.getElementById('emote-bar')!;
+    this.emoteToast = document.getElementById('emote-toast')!;
+    this.emoteButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.emote-btn[data-emote]'));
 
     this.helpTitleBtn = document.getElementById('btn-help-title') as HTMLButtonElement;
     this.helpCloseBtn = document.getElementById('btn-help-close') as HTMLButtonElement;
@@ -235,6 +257,30 @@ export class UIManager {
       this.callbacks.onUiClick();
       this.selectMode('online');
     });
+
+    this.quickMatchBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onQuickMatch();
+    });
+
+    this.cancelMatchBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCancelQuickMatch();
+    });
+
+    for (const btn of this.emoteButtons) {
+      btn.addEventListener('click', () => {
+        const text = btn.dataset.emote;
+        if (!text || btn.disabled) return;
+        this.callbacks.onSendEmote(text);
+        for (const b of this.emoteButtons) b.disabled = true;
+        if (this.emoteCooldownTimer !== null) clearTimeout(this.emoteCooldownTimer);
+        this.emoteCooldownTimer = window.setTimeout(() => {
+          for (const b of this.emoteButtons) b.disabled = false;
+          this.emoteCooldownTimer = null;
+        }, 1200);
+      });
+    }
 
     this.createRoomBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -473,9 +519,19 @@ export class UIManager {
       return;
     }
 
-    const inRoom = this.onlineState.role === 'host' || this.onlineState.role === 'guest';
-    this.onlineEntryView.classList.toggle('hidden', inRoom);
+    const isMatching = this.onlineState.status === 'matching';
+    const inRoom = !isMatching && (this.onlineState.role === 'host' || this.onlineState.role === 'guest');
+    this.onlineEntryView.classList.toggle('hidden', inRoom || isMatching);
+    this.onlineMatchingView.classList.toggle('hidden', !isMatching);
     this.onlineRoomView.classList.toggle('hidden', !inRoom);
+
+    if (isMatching) {
+      this.matchingStatusText.textContent = this.onlineState.statusMessage || '正在寻找在线对手...';
+      this.blueFormationLabel.textContent = '蓝队阵型（匹配后分配）';
+      this.redFormationLabel.textContent = '红队阵型（匹配后分配）';
+      this.startBtn.classList.add('hidden');
+      return;
+    }
 
     if (!inRoom) {
       this.blueFormationLabel.textContent = '蓝队阵型（房主）';
@@ -649,6 +705,7 @@ export class UIManager {
     this.victoryOverlay.classList.toggle('hidden', !isOver);
     this.hudTop.classList.toggle('hidden', isTitle);
     this.hudBottom.classList.toggle('hidden', !isPlaying);
+    this.emoteBar.classList.toggle('hidden', !(isPlaying && isOnlineMatch && online?.peerConnected));
 
     if (isTitle) {
       this.hideBanner();
@@ -767,6 +824,19 @@ export class UIManager {
       this.vicRed.textContent = String(state.score.red);
       this.victorySummary.textContent = `历经 ${state.turnCount} 回合激战，率先攻入 ${RULES.winScore} 球赢得胜利！`;
     }
+  }
+
+  public showEmoteToast(team: TeamId, text: string, isSelf: boolean): void {
+    const label = team === 'blue' ? (isSelf ? '蓝队(你)' : '蓝队') : isSelf ? '红队(你)' : '红队';
+    this.emoteToast.textContent = `${label}：${text}`;
+    this.emoteToast.className = team;
+    // Restart pop animation cleanly
+    void this.emoteToast.offsetWidth;
+    if (this.emoteToastTimer !== null) clearTimeout(this.emoteToastTimer);
+    this.emoteToastTimer = window.setTimeout(() => {
+      this.emoteToast.classList.add('hidden');
+      this.emoteToastTimer = null;
+    }, 2200);
   }
 
   public showBanner(title: string, sub: string, team?: TeamId): void {

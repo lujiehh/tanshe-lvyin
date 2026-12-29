@@ -442,6 +442,7 @@ export class PitchScene {
     this.rings = [];
     this.lastTickSecond = 6;
     this.rebuildAthleteTexts();
+    this.updateCameraLayout();
     this.audio?.playSfx('whistle', { volume: 0.75 });
     if (this.isOnlineHost()) {
       this.net?.send({
@@ -472,8 +473,19 @@ export class PitchScene {
     this.lastTickSecond = 6;
     this.applyNetSnapshot(snapshot, true);
     this.rebuildAthleteTexts();
+    this.updateCameraLayout();
     this.audio?.playSfx('whistle', { volume: 0.75 });
     this.syncUi(null);
+  }
+
+  public sendEmote(text: string): void {
+    if (this.matchState?.mode !== 'online' || !this.net?.isConnected()) return;
+    const role = this.net.getRole();
+    if (role !== 'host' && role !== 'guest') return;
+    const team: TeamId = role === 'host' ? 'blue' : 'red';
+    this.net.send({ type: 'emote', team, text });
+    this.audio?.playSfx('ui', { volume: 0.55, rate: 1.18 });
+    this.ui?.showEmoteToast(team, text, true);
   }
 
   public restartCurrentMatch(): void {
@@ -498,6 +510,7 @@ export class PitchScene {
       this.selectedFormations
     );
     this.rebuildAthleteTexts();
+    this.updateCameraLayout();
     this.syncUi(null);
   }
 
@@ -594,6 +607,12 @@ export class PitchScene {
       if (this.isOnlineGuest()) {
         this.showTimedBanner(msg.title, msg.sub, msg.team, msg.duration, false);
       }
+      return;
+    }
+
+    if (msg.type === 'emote') {
+      this.audio?.playSfx('ui', { volume: 0.65, rate: 1.28 });
+      this.ui?.showEmoteToast(msg.team, msg.text, false);
       return;
     }
 
@@ -1005,8 +1024,13 @@ export class PitchScene {
 
     const portrait = cssH > cssW;
     this.isPortrait = portrait;
-    // Rotate camera -90 deg in portrait so Blue (world left) sits at the bottom and Red (world right) at the top
-    this.camRotation = portrait ? -Math.PI / 2 : 0;
+    // In portrait: Blue (world left) sits at the bottom (-90 deg), EXCEPT for online Red Guest
+    // who gets flipped +90 deg so their own Red team also sits at the bottom attacking upward!
+    const flipForGuest =
+      portrait &&
+      this.matchState?.screen !== 'title' &&
+      this.isOnlineGuest();
+    this.camRotation = portrait ? (flipForGuest ? Math.PI / 2 : -Math.PI / 2) : 0;
 
     // Reserve clean top/bottom margins for the HTML scoreboard & bottom athlete card (in CSS px, scaled by DPR)
     let topSafeCss: number;
@@ -1043,7 +1067,8 @@ export class PitchScene {
     // Offset camera so the pitch centers nicely between top HUD and bottom HUD
     const verticalBiasPx = (topSafe - bottomSafe) * 0.5;
     if (portrait) {
-      this.camCenterX = WORLD.width * 0.5 + verticalBiasPx / zoom;
+      const portraitDir = this.camRotation > 0 ? -1 : 1;
+      this.camCenterX = WORLD.width * 0.5 + (portraitDir * verticalBiasPx) / zoom;
       this.camCenterY = WORLD.height * 0.5;
     } else {
       this.camCenterX = WORLD.width * 0.5;
@@ -1446,7 +1471,8 @@ export class PitchScene {
   }
 
   private spawnCallout(x: number, y: number, label: string, colorHex: string): void {
-    const sx = this.isPortrait ? x + 16 : x;
+    const portraitDir = this.camRotation > 0 ? -1 : 1;
+    const sx = this.isPortrait ? x + portraitDir * 16 : x;
     const sy = this.isPortrait ? y : y - 16;
     this.callouts.push({ x: sx, y: sy, label, colorHex, vy: -52, life: 0.9, maxLife: 0.9 });
   }
@@ -1492,7 +1518,8 @@ export class PitchScene {
       const c = this.callouts[i];
       c.life -= dt;
       if (this.isPortrait) {
-        c.x += -c.vy * dt;
+        const portraitDir = this.camRotation > 0 ? -1 : 1;
+        c.x += -portraitDir * c.vy * dt;
       } else {
         c.y += c.vy * dt;
       }
@@ -1828,6 +1855,7 @@ export class PitchScene {
 
       // Draw crisp athlete jersey number and role tag directly in Canvas 2D
       const textRot = -this.camRotation;
+      const portraitDir = this.camRotation > 0 ? -1 : 1;
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1835,7 +1863,7 @@ export class PitchScene {
 
       // Jersey number
       ctx.save();
-      ctx.translate(this.isPortrait ? a.x - 1 : a.x, this.isPortrait ? a.y : a.y + 1);
+      ctx.translate(this.isPortrait ? a.x - portraitDir : a.x, this.isPortrait ? a.y : a.y + 1);
       ctx.rotate(textRot);
       ctx.font = `700 ${Math.round(a.radius * 0.68)}px "ChakraPetch", monospace`;
       ctx.lineWidth = 3;
@@ -1850,7 +1878,7 @@ export class PitchScene {
       if (roleLabel) {
         ctx.save();
         ctx.translate(
-          this.isPortrait ? a.x - (a.radius + 11) : a.x,
+          this.isPortrait ? a.x - portraitDir * (a.radius + 11) : a.x,
           this.isPortrait ? a.y : a.y + a.radius + 11
         );
         ctx.rotate(textRot);

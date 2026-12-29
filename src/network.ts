@@ -8,6 +8,7 @@ const MQTT_BROKERS = [
   { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
 ];
 const MQTT_TOPIC_PREFIX = 'tanshe-lvyin/v1/r/';
+const MQTT_QUICKMATCH_TOPIC = 'tanshe-lvyin/v1/lobby/quickmatch';
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.miwifi.com:3478' },
@@ -52,6 +53,14 @@ interface MqttSignalMessage {
   connId: string;
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
+}
+
+interface QuickMatchPacket {
+  kind: 'seek' | 'match';
+  from: string;
+  to?: string;
+  roomCode: string;
+  ts: number;
 }
 
 type SignalChannel = 'mqtt' | 'peerjs' | 'manual';
@@ -437,6 +446,13 @@ export class RoomNetworkManager {
 
   private bc: BroadcastChannel | null = null;
 
+  // Quick-match lobby state
+  private qmMqtt: MqttWsClient | null = null;
+  private qmBc: BroadcastChannel | null = null;
+  private qmTimer: number | null = null;
+  private qmBrokerIndex = 0;
+  private qmProposedRoom = '';
+
   // WebRTC state
   private pc: RTCPeerConnection | null = null;
   private dc: RTCDataChannel | null = null;
@@ -530,6 +546,175 @@ export class RoomNetworkManager {
         'waiting',
         '云端信令受限（当前网络可能拦截了外部连接），同浏览器可直接加入，跨设备请切换网络后重试'
       );
+    }
+  }
+
+  public startQuickMatch(): void {
+    this.cleanupInternal(false);
+    const seq = ++this.sessionSeq;
+    this.role = 'none';
+    this.roomCode = '';
+    this.transport = 'none';
+    this.peerConnected = false;
+    this.signalingState = 'connecting';
+    this.signalingBackend = '';
+    this.qmBrokerIndex = 0;
+    this.qmProposedRoom = generateRoomCode(6);
+    this.setStatus('matching', '正在连接匹配大厅，寻找在线对手...');
+
+    const handlePacket = (pkt: QuickMatchPacket) => {
+      if (seq !== this.sessionSeq || this.status !== 'matching') return;
+      if (!pkt || pkt.from === this.localClientId) return;
+      if (pkt.to && pkt.to !== this.localClientId) return;
+      if (pkt.kind === 'seek' && Date.now() - (pkt.ts || 0) > 12000) return;
+
+      const iAmHost = this.localClientId < pkt.from;
+      const roomCode = iAmHost ? this.qmProposedRoom : sanitizeRoomCode(pkt.roomCode || this.qmProposedRoom);
+      if (roomCode.length < 4) return;
+
+      if (pkt.kind === 'seek') {
+        const matchPkt: QuickMatchPacket = {
+          kind: 'match',
+          from: this.localClientId,
+          to: pkt.from,
+          roomCode,
+          ts: Date.now(),
+        };
+        this.publishQuickMatch(matchPkt);
+      }
+
+      this.cleanupQuickMatch();
+      if (iAmHost) {
+        this.createRoom(roomCode);
+        this.setStatus('connecting', `已匹配到在线对手（房间 ${roomCode}），正在建立对战通道...`);
+      } else {
+        this.setStatus('connecting', `已匹配到在线对手（房间 ${roomCode}），正在加入房间...`);
+        window.setTimeout(() => {
+          if (seq !== this.sessionSeq) return;
+          this.joinRoom(roomCode);
+        }, 280);
+      }
+    };
+
+    // 1. Same-browser fast path for quick match testing
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('tanshe-lvyin-quickmatch');
+        this.qmBc = bc;
+        bc.onmessage = (ev: MessageEvent<QuickMatchPacket>) => {
+          handlePacket(ev.data);
+        };
+      } catch {
+        this.qmBc = null;
+      }
+    }
+
+    // 2. Global MQTT quick-match lobby (EMQX -> HiveMQ fallback)
+    const connectQmBroker = () => {
+      if (seq !== this.sessionSeq || this.status !== 'matching') return;
+      const broker = MQTT_BROKERS[this.qmBrokerIndex];
+      if (!broker) {
+        this.signalingState = 'blocked';
+        this.setStatus('matching', '云端匹配大厅受限，仅支持同浏览器匹配（也可改用房间码联机）');
+        return;
+      }
+      const client = new MqttWsClient(
+        broker.url,
+        `${this.localClientId}_qm_${Math.random().toString(36).slice(2, 5)}`,
+        {
+          onReady: () => {
+            if (seq !== this.sessionSeq || this.status !== 'matching') {
+              client.close();
+              return;
+            }
+            this.signalingState = 'online';
+            this.signalingBackend = broker.name;
+            client.subscribe(MQTT_QUICKMATCH_TOPIC);
+            this.setStatus('matching', '正在全网寻找在线对手...（也可让朋友同时点击「快速匹配」）');
+            this.publishQuickMatch({
+              kind: 'seek',
+              from: this.localClientId,
+              roomCode: this.qmProposedRoom,
+              ts: Date.now(),
+            });
+          },
+          onMessage: (_topic, payload) => {
+            try {
+              const pkt = JSON.parse(payload) as QuickMatchPacket;
+              handlePacket(pkt);
+            } catch {
+              // ignore
+            }
+          },
+          onClose: (hadConnected) => {
+            if (seq !== this.sessionSeq || this.status !== 'matching') return;
+            this.qmMqtt = null;
+            if (!hadConnected && this.qmBrokerIndex + 1 < MQTT_BROKERS.length) {
+              this.qmBrokerIndex++;
+              connectQmBroker();
+            } else if (hadConnected) {
+              window.setTimeout(() => connectQmBroker(), 1800);
+            } else {
+              this.signalingState = 'blocked';
+              this.setStatus('error', '无法连接在线匹配大厅，请检查网络或切换 Wi-Fi / 流量后重试');
+            }
+          },
+        }
+      );
+      this.qmMqtt = client;
+      if (!client.connect()) {
+        this.qmMqtt = null;
+        this.qmBrokerIndex++;
+        connectQmBroker();
+      }
+    };
+
+    connectQmBroker();
+
+    // Broadcast seek heartbeat every 1.6s
+    this.qmTimer = window.setInterval(() => {
+      if (seq !== this.sessionSeq || this.status !== 'matching') return;
+      this.publishQuickMatch({
+        kind: 'seek',
+        from: this.localClientId,
+        roomCode: this.qmProposedRoom,
+        ts: Date.now(),
+      });
+    }, 1600);
+  }
+
+  public cancelQuickMatch(): void {
+    this.leaveRoom();
+  }
+
+  private publishQuickMatch(pkt: QuickMatchPacket): void {
+    try {
+      this.qmBc?.postMessage(pkt);
+    } catch {
+      // ignore
+    }
+    if (this.qmMqtt?.isReady()) {
+      this.qmMqtt.publish(MQTT_QUICKMATCH_TOPIC, JSON.stringify(pkt));
+    }
+  }
+
+  private cleanupQuickMatch(): void {
+    if (this.qmTimer !== null) {
+      clearInterval(this.qmTimer);
+      this.qmTimer = null;
+    }
+    if (this.qmMqtt) {
+      this.qmMqtt.close();
+      this.qmMqtt = null;
+    }
+    if (this.qmBc) {
+      try {
+        this.qmBc.onmessage = null;
+        this.qmBc.close();
+      } catch {
+        // ignore
+      }
+      this.qmBc = null;
     }
   }
 
@@ -1434,6 +1619,7 @@ export class RoomNetworkManager {
 
   private cleanupInternal(bumpSeq: boolean): void {
     if (bumpSeq) this.sessionSeq++;
+    this.cleanupQuickMatch();
     if (this.wsHeartbeatTimer !== null) {
       clearInterval(this.wsHeartbeatTimer);
       this.wsHeartbeatTimer = null;

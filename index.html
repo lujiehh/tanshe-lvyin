@@ -1040,6 +1040,136 @@
       transform: scale(0.97);
     }
 
+    .quick-match-btn {
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: 12px;
+      border: 1.5px solid #4ade80;
+      background: linear-gradient(135deg, rgba(22, 163, 74, 0.78), rgba(16, 185, 129, 0.55));
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(34, 197, 94, 0.32);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .quick-match-btn:hover {
+      filter: brightness(1.1);
+    }
+
+    .quick-match-btn:active {
+      transform: scale(0.97);
+    }
+
+    #online-matching-view {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+    }
+
+    .matching-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fef08a;
+      line-height: 1.35;
+    }
+
+    /* Online Quick Emote Bar & Floating Toast */
+    .hud-bottom-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    #emote-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .emote-btn {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(11, 22, 34, 0.84);
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+      transition: transform 0.12s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .emote-btn:hover {
+      border-color: #38bdf8;
+      transform: translateY(-1px);
+    }
+
+    .emote-btn:active {
+      transform: scale(0.94);
+    }
+
+    .emote-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    #emote-toast {
+      position: fixed;
+      top: max(72px, calc(env(safe-area-inset-top) + 64px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 22;
+      pointer-events: none;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(11, 22, 34, 0.94);
+      border: 2px solid #38bdf8;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+      animation: emotePop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #emote-toast.blue {
+      border-color: #38bdf8;
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.35);
+    }
+
+    #emote-toast.red {
+      border-color: #fb7185;
+      box-shadow: 0 8px 24px rgba(251, 113, 133, 0.35);
+    }
+
+    @keyframes emotePop {
+      from { opacity: 0; transform: translate(-50%, -8px) scale(0.9); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+
     .join-room-row {
       display: flex;
       gap: 8px;
@@ -1431,6 +1561,20 @@
         grid-template-columns: 1fr;
         gap: 8px;
       }
+      .quick-match-btn {
+        min-height: 40px;
+        font-size: 14px;
+        padding: 6px 12px;
+      }
+      .emote-btn {
+        padding: 3px 8px;
+        font-size: 11px;
+      }
+      #emote-toast {
+        top: max(54px, calc(env(safe-area-inset-top) + 48px));
+        font-size: 13px;
+        padding: 5px 13px;
+      }
       .create-room-btn,
       .room-code-input,
       .join-room-btn {
@@ -1527,8 +1671,15 @@
 
     <!-- Bottom HUD -->
     <div id="hud-bottom" class="hidden">
-      <div id="hint-pill" class="hint-pill">按住己方球员向后拖拽蓄力，松开撞击足球！</div>
-      <div id="athlete-card" class="athlete-card blue hidden">
+      <div class="hud-bottom-stack">
+        <div id="emote-bar" class="hidden">
+          <button class="emote-btn" type="button" data-emote="👏 漂亮!">👏 漂亮!</button>
+          <button class="emote-btn" type="button" data-emote="😱 差一点!">😱 差一点!</button>
+          <button class="emote-btn" type="button" data-emote="🔥 稳住">🔥 稳住</button>
+          <button class="emote-btn" type="button" data-emote="😂 失误了">😂 失误了</button>
+        </div>
+        <div id="hint-pill" class="hint-pill">按住己方球员向后拖拽蓄力，松开撞击足球！</div>
+        <div id="athlete-card" class="athlete-card blue hidden">
         <div class="athlete-title-block">
           <span id="card-num" class="athlete-num-badge blue">1</span>
           <div>
@@ -1551,8 +1702,12 @@
           </div>
         </div>
       </div>
+      </div>
     </div>
   </div>
+
+  <!-- Online Emote Toast -->
+  <div id="emote-toast" class="hidden"></div>
 
   <!-- Center Callout Banner -->
   <div id="banner-overlay" class="hidden">
@@ -1583,6 +1738,7 @@
       <!-- Online Multiplayer Room Panel -->
       <div id="online-panel" class="online-panel hidden">
         <div id="online-entry-view">
+          <button id="btn-quick-match" class="quick-match-btn" type="button">⚡ 快速匹配（自动找在线对手）</button>
           <div class="online-entry-grid">
             <button id="btn-create-room" class="create-room-btn" type="button">创建房间</button>
             <div class="join-room-row">
@@ -1591,7 +1747,15 @@
             </div>
           </div>
           <div id="online-entry-error" class="online-error hidden"></div>
-          <div class="online-tip">房主执蓝队并主持物理同步，好友输入房间码执红队实时对战</div>
+          <div class="online-tip">支持快速匹配或好友房间码联机，手机竖屏自动切换己方在下方</div>
+        </div>
+
+        <div id="online-matching-view" class="hidden">
+          <div class="matching-left">
+            <span class="status-dot waiting"></span>
+            <span id="matching-status-text">正在寻找在线对手...</span>
+          </div>
+          <button id="btn-cancel-match" class="mini-btn danger" type="button">取消匹配</button>
         </div>
 
         <div id="online-room-view" class="hidden">
@@ -1762,6 +1926,6 @@
     </div>
   </div>
 
-  <script src="dist/bundle.js?v=6"></script>
+  <script src="dist/bundle.js?v=7"></script>
 </body>
 </html>
