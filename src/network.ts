@@ -7,7 +7,7 @@ function getWsOrigins(): string[] {
   const list: string[] = [];
   try {
     const loc = window.location;
-    if (loc.protocol === 'https:' && loc.host) {
+    if (loc.protocol === 'https:' && loc.hostname.endsWith('.workers.dev')) {
       list.push(`wss://${loc.host}`);
     }
   } catch {
